@@ -1,0 +1,64 @@
+import { Component, type ComponentChildren } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import { type PageKey, Shell } from './components/Shell';
+import { applyTheme, readSession, state } from './lib/store';
+import { Button } from './ui/primitives';
+import { Calendar } from './views/Calendar';
+import { Home } from './views/Home';
+import { Inbox } from './views/Inbox';
+import { Insights } from './views/Insights';
+import { Profile } from './views/Profile';
+import { Settings } from './views/Settings';
+import { Tasks } from './views/Tasks';
+import { Trash } from './views/Trash';
+
+const VIEWS: Record<PageKey, () => ComponentChildren> = {
+  home: Home,
+  inbox: Inbox,
+  calendar: Calendar,
+  tasks: Tasks,
+  insights: Insights,
+  settings: Settings,
+  profile: Profile,
+  trash: Trash,
+};
+
+class ErrorBoundary extends Component<{ children: ComponentChildren }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  componentDidCatch(error: Error) {
+    this.setState({ error });
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div role="alert" class="mx-auto max-w-md py-24 text-center">
+        <h1 class="text-xl font-semibold">Something went wrong</h1>
+        <p class="mt-2 text-sm text-secondary">Reload the page. If it keeps happening, reset the sample data in Settings.</p>
+        <Button class="mt-4" onClick={() => window.location.reload()}>
+          Reload Page
+        </Button>
+      </div>
+    );
+  }
+}
+
+export default function App({ page }: { page: PageKey }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!readSession()) {
+      window.location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+      return;
+    }
+    applyTheme(state.value.settings.theme);
+    setReady(true);
+  }, []);
+  if (!ready) return null;
+  const View = VIEWS[page];
+  return (
+    <ErrorBoundary>
+      <Shell page={page}>
+        <View />
+      </Shell>
+    </ErrorBoundary>
+  );
+}

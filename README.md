@@ -1,4 +1,25 @@
-# task-tracker-application
+# Task Manager
+
+A task manager built with Astro, Preact, Tailwind CSS 4 and TypeScript, deployable to Cloudflare Workers.
+
+**Current status: demo mode.** Data is stored in the browser (`localStorage`) and seeded with sample
+tasks. Sign-in only asks for a name and email. Integrations (email, GitHub, Slack, calendar) are
+listed as planned. A hosted backend (D1 database, real authentication, reminders via cron) comes next.
+
+### Features
+
+- Home dashboard, Inbox, Calendar (day/week/month with drag-and-drop), Tasks (list and Kanban), Insights
+- Natural-language quick add: `Review budget friday 2pm #work !high @diego`
+- Subtasks, dependencies, recurring and perpetual tasks, reminders, smart daily planning
+- Command palette (`Ctrl/⌘ K`), keyboard shortcuts (`?`), undo (`Ctrl/⌘ Z`), trash with 30-day recovery
+- Light, dark and system themes; responsive layout with a collapsible sidebar
+
+### Code layout
+
+- `src/app/lib/` — data model, store (persistence, undo, actions), parsing, recurrence, planning
+- `src/app/components/`, `src/app/views/`, `src/app/ui/` — Preact UI
+- `src/pages/` — Astro routes; `/app/*` pages mount the app island
+- `tests/unit/` — logic tests; `tests/browser/` — Playwright flows
 
 <!-- new-site:readme-v2 -->
 ## Local development

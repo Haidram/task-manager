@@ -1,26 +1,148 @@
 @import "tailwindcss";
 
+/* App colour roles. Light values first, dark second (see DESIGN.md → Application screens). */
 :root {
   color-scheme: light dark;
-  --surface: light-dark(#ffffff, #0a0a0a);
-  --panel: light-dark(#fafafa, #171717);
-  --ink: light-dark(#171717, #ededed);
-  --secondary: light-dark(#525252, #a3a3a3);
-  --divider: light-dark(#e5e5e5, #333333);
-  --ring: light-dark(#005fcc, #70b7ff);
+  --surface: light-dark(#f3f7f5, #0a1210);
+  --panel: light-dark(#ffffff, #0e1815);
+  --elevated: light-dark(#ffffff, #122019);
+  --hover: light-dark(#e9f1ed, #1a2a23);
+  --ink: light-dark(#11201a, #e6f0eb);
+  --secondary: light-dark(#4b5f56, #9db3a9);
+  --mute: light-dark(#62766d, #7b9389);
+  --divider: light-dark(#dbe7e1, #20332b);
+  --ring: light-dark(#0b7a4b, #4fd69b);
+  --brand: light-dark(#0e8150, #0f8a57);
+  --brand-hover: light-dark(#0b6e44, #0c784b);
+  --accent: light-dark(#0b7347, #5ee0a6);
+  --accent-soft: light-dark(#e1f4ea, #13291f);
+  --danger: light-dark(#cc2338, #ff7180);
+  --danger-soft: light-dark(#ffeced, #34161b);
+  --warning: light-dark(#a05700, #ffbb55);
+  --warning-soft: light-dark(#fff2de, #2f2410);
+  --success: light-dark(#0b7347, #5ee0a6);
+  --success-soft: light-dark(#e1f4ea, #13291f);
+  --violet: light-dark(#5b45d6, #b2a6ff);
+  --violet-soft: light-dark(#efecff, #211d38);
+  --info: light-dark(#1d68c6, #74b6ff);
+  --info-soft: light-dark(#e7f0fd, #12233a);
+  --inverse: light-dark(#11201a, #e6f0eb);
+  --on-inverse: light-dark(#ffffff, #0a1210);
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
+
 @theme inline {
   --color-surface: var(--surface);
   --color-panel: var(--panel);
+  --color-elevated: var(--elevated);
+  --color-hover: var(--hover);
   --color-ink: var(--ink);
   --color-secondary: var(--secondary);
+  --color-mute: var(--mute);
   --color-divider: var(--divider);
   --color-ring: var(--ring);
-  --radius-sm: 6px;
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-violet: var(--violet);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-violet-soft: var(--violet-soft);
+  --color-inverse: var(--inverse);
+  --color-on-inverse: var(--on-inverse);
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --font-sans: "Geist Variable", "Geist", Arial, sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --shadow-float: 0 2px 4px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.28);
+  --animate-fade-in: fade-in 140ms ease-out;
+  --animate-pop-in: pop-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shimmer {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
 }
+
 @layer base {
-  body { background-color: var(--surface); color: var(--ink); }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    font-family: var(--font-sans);
+  }
+  body {
+    background-color: var(--surface);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    touch-action: manipulation;
+  }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+  ::selection { background: var(--accent-soft); }
+  select, input, textarea { background-color: var(--elevated); color: var(--ink); }
+  dialog { color: var(--ink); }
+  dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+  h1, h2, h3 { text-wrap: balance; }
+  @media (pointer: fine) {
+    html { overscroll-behavior: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Shared control styles used by the app and landing page. */
+@utility field {
+  width: 100%;
+  min-height: 2.5rem;
+  border: 1px solid var(--divider);
+  border-radius: 10px;
+  background-color: var(--elevated);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--ink);
+  transition-property: border-color, box-shadow;
+  transition-duration: 120ms;
+  &::placeholder { color: var(--mute); }
+  &:hover { border-color: color-mix(in oklab, var(--divider), var(--ink) 25%); }
+  &:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring), transparent 75%); }
+  &[aria-invalid="true"] { border-color: var(--danger); }
+}
+
+@utility label {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--secondary);
+}
+
+@utility eyebrow {
+  font-size: 0.8125rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--mute);
 }

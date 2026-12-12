@@ -1,0 +1,235 @@
+import { DAY, dateKey, endOfDay, startOfDay, startOfWeek } from './dates';
+import type { Priority, Status, Task } from './types';
+import { PRIORITY_RANK } from './types';
+
+export const live = (t: Task) => t.deletedAt == null;
+export const isDone = (t: Task) => t.status === 'done';
+
+/** The moment that matters for a task: due date for deadlines. */
+export function deadline(t: Task): number | null {
+  if (t.dueAt == null) return null;
+  return t.allDay ? endOfDay(t.dueAt).getTime() : t.dueAt;
+}
+
+export function isOverdue(t: Task, now = Date.now()): boolean {
+  const d = deadline(t);
+  return d != null && !isDone(t) && t.type !== 'perpetual' && d < now;
+}
+
+export function isDueToday(t: Task, now = Date.now()): boolean {
+  return t.dueAt != null && !isDone(t) && dateKey(t.dueAt) === dateKey(now);
+}
+
+export function progress(t: Task): { done: number; total: number; percent: number } {
+  const total = t.subtasks.length;
+  const done = t.subtasks.filter((s) => s.done).length;
+  return { done, total, percent: total ? Math.round((done / total) * 100) : 0 };
+}
+
+export function blockers(t: Task, byId: Map<string, Task>): Task[] {
+  return t.dependsOn.map((id) => byId.get(id)).filter((d): d is Task => !!d && live(d) && !isDone(d));
+}
+
+/** Would making `taskId` depend on `dependsOnId` create a cycle? */
+export function wouldCreateCycle(taskId: string, dependsOnId: string, byId: Map<string, Task>): boolean {
+  if (taskId === dependsOnId) return true;
+  const stack = [dependsOnId];
+  const seen = new Set<string>();
+  while (stack.length) {
+    const id = stack.pop() as string;
+    if (id === taskId) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const t = byId.get(id);
+    if (t) stack.push(...t.dependsOn);
+  }
+  return false;
+}
+
+/** Calendar placement time: start time, else due time. */
+export function anchorTime(t: Task): number | null {
+  return t.startAt ?? t.dueAt;
+}
+
+export function reminderTime(t: Task): number | null {
+  if (t.reminderMinutes == null) return null;
+  const a = anchorTime(t);
+  if (a == null) return null;
+  return a - t.reminderMinutes * 60_000;
+}
+
+export type SortKey = 'due' | 'priority' | 'created' | 'updated' | 'title' | 'manual';
+
+export function sortTasks(tasks: Task[], key: SortKey): Task[] {
+  const arr = [...tasks];
+  const dueVal = (t: Task) => deadline(t) ?? Number.POSITIVE_INFINITY;
+  arr.sort((a, b) => {
+    switch (key) {
+      case 'due':
+        return dueVal(a) - dueVal(b) || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+      case 'priority':
+        return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || dueVal(a) - dueVal(b);
+      case 'created':
+        return b.createdAt - a.createdAt;
+      case 'updated':
+        return b.updatedAt - a.updatedAt;
+      case 'title':
+        return a.title.localeCompare(b.title);
+      case 'manual':
+        return a.position - b.position;
+      default:
+        return 0;
+    }
+  });
+  return arr;
+}
+
+export type DueFilter = 'any' | 'overdue' | 'today' | 'week' | 'none';
+
+export interface TaskFilter {
+  q: string;
+  status: Status | 'any' | 'open';
+  priority: Priority | 'any';
+  category: string | 'any';
+  assignee: string | 'any';
+  due: DueFilter;
+}
+
+export const EMPTY_FILTER: TaskFilter = { q: '', status: 'open', priority: 'any', category: 'any', assignee: 'any', due: 'any' };
+
+export function matchesFilter(t: Task, f: TaskFilter, now = Date.now()): boolean {
+  if (!live(t)) return false;
+  if (f.status === 'open' && isDone(t)) return false;
+  if (f.status !== 'any' && f.status !== 'open' && t.status !== f.status) return false;
+  if (f.priority !== 'any' && t.priority !== f.priority) return false;
+  if (f.category !== 'any') {
+    if (f.category === 'none' ? t.categoryId !== null : t.categoryId !== f.category) return false;
+  }
+  if (f.assignee !== 'any' && t.assigneeId !== f.assignee) return false;
+  if (f.due !== 'any') {
+    if (f.due === 'none' && t.dueAt != null) return false;
+    if (f.due === 'overdue' && !isOverdue(t, now)) return false;
+    if (f.due === 'today' && (t.dueAt == null || dateKey(t.dueAt) !== dateKey(now))) return false;
+    if (f.due === 'week') {
+      const d = deadline(t);
+      if (d == null || d > now + 7 * DAY) return false;
+    }
+  }
+  if (f.q) {
+    const q = f.q.toLowerCase();
+    const hay = `${t.title} ${t.description} TM-${t.seq} ${t.subtasks.map((s) => s.title).join(' ')}`.toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
+
+export interface PlanItem {
+  task: Task;
+  score: number;
+  reason: string;
+  minutes: number;
+}
+
+const PRIORITY_SCORE: Record<Priority, number> = { urgent: 40, high: 25, medium: 10, low: 0 };
+
+/**
+ * Smart daily plan: score open, unblocked tasks by urgency and importance,
+ * then fill the day up to the user's capacity.
+ */
+export function suggestPlan(tasks: Task[], byId: Map<string, Task>, capacityMin: number, now = Date.now()): PlanItem[] {
+  const today = startOfDay(now).getTime();
+  const scored: PlanItem[] = [];
+  for (const t of tasks) {
+    if (!live(t) || isDone(t)) continue;
+    if (blockers(t, byId).length) continue;
+    const d = deadline(t);
+    let score = PRIORITY_SCORE[t.priority];
+    let reason = '';
+    if (d != null && d < now) {
+      const days = Math.max(1, Math.round((now - d) / DAY));
+      score += 100 + Math.min(days, 14) * 4;
+      reason = `Overdue by ${days} day${days === 1 ? '' : 's'}`;
+    } else if (d != null && d < today + DAY) {
+      score += 70;
+      reason = 'Due today';
+    } else if (d != null && d < today + 3 * DAY) {
+      score += 35;
+      reason = 'Due in the next 3 days';
+    } else if (d != null && d < today + 7 * DAY) {
+      score += 15;
+      reason = 'Due this week';
+    }
+    if (t.plannedFor === dateKey(now)) {
+      score += 50;
+      reason ||= 'Planned for today';
+    }
+    if (t.status === 'in_progress') {
+      score += 20;
+      reason ||= 'Already in progress';
+    }
+    if (t.startAt != null && dateKey(t.startAt) === dateKey(now)) {
+      score += 30;
+      reason ||= 'Starts today';
+    }
+    if (!reason) {
+      if (t.priority === 'urgent' || t.priority === 'high') reason = `${t.priority === 'urgent' ? 'Urgent' : 'High'} priority`;
+      else continue;
+    }
+    scored.push({ task: t, score, reason, minutes: t.estimateMin ?? 30 });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const plan: PlanItem[] = [];
+  let used = 0;
+  for (const item of scored) {
+    if (used + item.minutes > capacityMin && plan.length > 0) continue;
+    plan.push(item);
+    used += item.minutes;
+  }
+  return plan;
+}
+
+/** Completed-per-day counts and summary metrics for Insights. */
+export function computeInsights(tasks: Task[], days: number, now = Date.now(), weekStart: 0 | 1 = 1) {
+  const from = startOfDay(now - (days - 1) * DAY).getTime();
+  const all = tasks.filter(live);
+  const completed = all.filter((t) => t.completedAt != null && t.completedAt >= from && t.status === 'done');
+  const created = all.filter((t) => t.createdAt >= from);
+  const perDay: { key: string; date: number; completed: number; created: number }[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = startOfDay(from + i * DAY + 2 * 3600_000).getTime();
+    perDay.push({ key: dateKey(date), date, completed: 0, created: 0 });
+  }
+  const idx = new Map(perDay.map((d, i) => [d.key, i]));
+  for (const t of completed) {
+    const i = idx.get(dateKey(t.completedAt as number));
+    if (i !== undefined && perDay[i]) perDay[i].completed++;
+  }
+  for (const t of created) {
+    const i = idx.get(dateKey(t.createdAt));
+    if (i !== undefined && perDay[i]) perDay[i].created++;
+  }
+  const withDeadline = completed.filter((t) => t.dueAt != null);
+  const onTime = withDeadline.filter((t) => (t.completedAt as number) <= (deadline(t) as number));
+  const cycle = completed.map((t) => (t.completedAt as number) - t.createdAt).filter((ms) => ms > 0);
+  const avgCycleDays = cycle.length ? cycle.reduce((a, b) => a + b, 0) / cycle.length / DAY : 0;
+  const dueInRange = all.filter((t) => {
+    const d = deadline(t);
+    return d != null && d >= from && d <= now && t.type !== 'perpetual';
+  });
+  const dueDone = dueInRange.filter((t) => isDone(t));
+  const byWeekday = Array.from({ length: 7 }, () => 0);
+  for (const t of completed) byWeekday[new Date(t.completedAt as number).getDay()]++;
+  const weekStartTs = startOfWeek(now, weekStart).getTime();
+  return {
+    perDay,
+    completedCount: completed.length,
+    createdCount: created.length,
+    completionRate: dueInRange.length ? dueDone.length / dueInRange.length : null,
+    onTimeRate: withDeadline.length ? onTime.length / withDeadline.length : null,
+    avgCycleDays,
+    overdueNow: all.filter((t) => isOverdue(t, now)).length,
+    completedThisWeek: all.filter((t) => t.completedAt != null && t.completedAt >= weekStartTs && isDone(t)).length,
+    byWeekday,
+    completed,
+  };
+}
