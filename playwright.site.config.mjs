@@ -1,0 +1,15 @@
+import { defineConfig } from '@playwright/test';
+
+const baseURL = 'http://127.0.0.1:4379';
+export default defineConfig({
+  testDir: './tests/browser',
+  testMatch: '**/*.pw.mjs',
+  workers: 1,
+  use: { baseURL, browserName: 'chromium' },
+  webServer: {
+    command: 'npm run dev -- --host 127.0.0.1 --port 4379',
+    url: baseURL,
+    timeout: 120000,
+    reuseExistingServer: false,
+  },
+});
