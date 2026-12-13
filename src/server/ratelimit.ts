@@ -49,6 +49,8 @@ export const LIMITS = {
   oauth: { limit: 30, windowMs: 10 * 60 * 1000 },
   /** Mailbox syncs and filter changes (each calls Gmail/Graph), per user. */
   sync: { limit: 20, windowMs: 10 * 60 * 1000 },
+  /** Task and workspace saves, per user (the app batches edits, so this is generous). */
+  state: { limit: 600, windowMs: 10 * 60 * 1000 },
   /** Inbox item updates and other writes, per user. */
   write: { limit: 120, windowMs: 60 * 1000 },
 } as const;

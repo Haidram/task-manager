@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-async function signIn(page) {
+async function signIn(page, email = 'ada@example.com') {
   await page.locator('[data-ready="true"]').waitFor();
   await page.getByLabel('Name').fill('Ada Lovelace');
-  await page.getByLabel('Email').fill('ada@example.com');
+  await page.getByLabel('Email').fill(email);
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.waitForURL(/\/app/);
 }
@@ -89,4 +89,30 @@ test('signing out ends the session', async ({ page }) => {
   await page.waitForURL(/\/login/);
   await page.goto('/app');
   await expect(page).toHaveURL(/\/login\?next=/);
+});
+
+test('tasks are saved to the account and load on a fresh browser', async ({ browser }) => {
+  const email = `sync-${Date.now()}@example.com`;
+  const title = `Synced task ${Date.now()}`;
+
+  const first = await browser.newContext();
+  const page = await first.newPage();
+  await page.goto('/login');
+  await signIn(page, email);
+  await page.getByRole('button', { name: 'Add task' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+  await dialog.getByLabel('Task').fill(title);
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && (r.request().postData() ?? '').includes(title) && r.ok());
+  await dialog.getByRole('button', { name: 'Add Task' }).click();
+  await saved;
+  await first.close();
+
+  // A new context has empty localStorage, so the task can only come from the server.
+  const second = await browser.newContext();
+  const fresh = await second.newPage();
+  await fresh.goto('/login');
+  await signIn(fresh, email);
+  await fresh.goto(`/app/tasks?q=${encodeURIComponent(title)}`);
+  await expect(fresh.getByRole('button', { name: title, exact: true })).toBeVisible();
+  await second.close();
 });

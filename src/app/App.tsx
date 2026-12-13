@@ -47,12 +47,12 @@ export default function App({ page }: { page: PageKey }) {
   const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
     fetchMe()
-      .then((user) => {
+      .then(async (user) => {
         if (!user) {
           window.location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
           return;
         }
-        initStore(user);
+        await initStore(user);
         applyTheme(state.value.settings.theme);
         setReady(true);
       })

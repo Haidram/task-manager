@@ -4,6 +4,7 @@ import { isAllowed } from '../../src/server/auth';
 import { decrypt, encrypt, sha256 } from '../../src/server/crypto';
 import { type AccountRow, fetchGmail, fetchOutlook, publicAccount } from '../../src/server/mail';
 import { authorizationUrl, safeNext, scopes } from '../../src/server/oauth';
+import { DATA_LIMITS, validateChanges } from '../../src/server/userdata';
 
 const account = (over: Partial<AccountRow> = {}): AccountRow => ({
   id: 'acc1',
@@ -169,5 +170,27 @@ describe('mail import', () => {
   test('tokens never reach the browser', () => {
     const shown = publicAccount(account({ access_token: 'SECRET', refresh_token: 'SECRET' }));
     expect(JSON.stringify(shown)).not.toContain('SECRET');
+  });
+});
+
+describe('task storage', () => {
+  test('accepts well-formed changes', () => {
+    const r = validateChanges({ state: { seq: 1 }, upserts: [{ id: 'abc_1', title: 'x' }], deletes: ['old-1'] });
+    expect(typeof r).toBe('object');
+    if (typeof r === 'object') {
+      expect(r.upserts.map((u) => u.id)).toEqual(['abc_1']);
+      expect(r.deletes).toEqual(['old-1']);
+      expect(r.state).toBe('{"seq":1}');
+    }
+  });
+
+  test('rejects bad ids, oversized tasks and too many changes', () => {
+    expect(validateChanges({ upserts: [{ id: '../x' }] })).toBeTypeOf('string');
+    expect(validateChanges({ upserts: [{ title: 'no id' }] })).toBeTypeOf('string');
+    expect(validateChanges({ deletes: [42] })).toBeTypeOf('string');
+    expect(validateChanges({ state: [] })).toBeTypeOf('string');
+    expect(validateChanges({ upserts: [{ id: 'big', description: 'x'.repeat(DATA_LIMITS.maxTaskBytes) }] })).toBeTypeOf('string');
+    expect(validateChanges({ deletes: Array.from({ length: DATA_LIMITS.maxChangesPerRequest + 1 }, (_, i) => `t${i}`) })).toBeTypeOf('string');
+    expect(validateChanges(null)).toBeTypeOf('string');
   });
 });

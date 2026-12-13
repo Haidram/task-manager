@@ -47,48 +47,291 @@ function emptyState(): AppState {
 export const loadError = signal<string | null>(null);
 export const state = signal<AppState>(emptyState());
 
-/** Storage key of the signed-in user's data; null until initStore runs. */
+/** Storage key of the signed-in user's local copy; null until initStore runs. */
 let currentKey: string | null = null;
+let currentUser: SessionUser | null = null;
 
-/**
- * Load the signed-in user's data. On first sign-in, data saved before accounts existed
- * is adopted so nothing is lost, then removed so another user on this browser can't inherit it.
+/* ---------------- Server sync ----------------
+ * The server (D1) is the source of truth. The browser keeps a copy in localStorage so the
+ * app opens instantly and keeps working offline. Edits are diffed against what the server
+ * last confirmed and uploaded in small batches a moment after they happen.
  */
-/** Permanently delete the account on the server, then clear this browser's copy of the user's tasks. */
+
+export type SyncStatus = 'saved' | 'saving' | 'offline' | 'error';
+export const syncStatus = signal<SyncStatus>('saved');
+
+type Meta = Omit<AppState, 'tasks'>;
+interface ServerData {
+  exists: boolean;
+  state: Meta | null;
+  tasks: Task[];
+}
+
+const metaOf = (s: AppState): Meta => {
+  const { tasks: _tasks, ...rest } = s;
+  return rest;
+};
+
+/** What the server has, as JSON per task. null = unknown (not loaded yet). */
+let synced: { tasks: Map<string, string>; meta: string } | null = null;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let inflight = false;
+let retryMs = 0;
+let lastRefresh = 0;
+const dirtyKey = (userId: string) => `tm:dirty:v1:${userId}`;
+const CHUNK = 400;
+
+function snapshotOf(s: AppState) {
+  return { tasks: new Map(s.tasks.map((t) => [t.id, JSON.stringify(t)])), meta: JSON.stringify(metaOf(s)) };
+}
+
+function diff(s: AppState) {
+  if (!synced) return null;
+  const upserts: Task[] = [];
+  const seen = new Set<string>();
+  for (const t of s.tasks) {
+    seen.add(t.id);
+    if (synced.tasks.get(t.id) !== JSON.stringify(t)) upserts.push(t);
+  }
+  const deletes = [...synced.tasks.keys()].filter((id) => !seen.has(id));
+  const metaJson = JSON.stringify(metaOf(s));
+  const metaChanged = metaJson !== synced.meta;
+  if (!upserts.length && !deletes.length && !metaChanged) return null;
+  return { upserts, deletes, metaJson, meta: metaChanged ? metaOf(s) : undefined };
+}
+
+function setDirty(dirty: boolean) {
+  if (!currentUser) return;
+  try {
+    if (dirty) localStorage.setItem(dirtyKey(currentUser.id), '1');
+    else localStorage.removeItem(dirtyKey(currentUser.id));
+  } catch {
+    /* ignore */
+  }
+}
+
+function scheduleFlush(delay = 800) {
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = setTimeout(() => void flush(), delay);
+}
+
+class SaveError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function post(body: unknown, keepalive = false) {
+  const res = await fetch('/api/data', {
+    method: 'POST',
+    credentials: 'same-origin',
+    keepalive,
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) {
+    window.location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+    throw new SaveError('Signed out.', 401);
+  }
+  if (!res.ok) throw new SaveError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Saving failed (${res.status}).`, res.status);
+}
+
+/** Upload everything that differs from what the server last confirmed. */
+async function flush() {
+  flushTimer = null;
+  if (inflight || !synced) return;
+  const changes = diff(state.value);
+  if (!changes) {
+    setDirty(false);
+    syncStatus.value = 'saved';
+    return;
+  }
+  const hadError = syncStatus.value === 'error';
+  inflight = true;
+  syncStatus.value = 'saving';
+  let failed: Error | null = null;
+  try {
+    const ops: ({ kind: 'up'; task: Task } | { kind: 'del'; id: string })[] = [
+      ...changes.upserts.map((task) => ({ kind: 'up' as const, task })),
+      ...changes.deletes.map((id) => ({ kind: 'del' as const, id })),
+    ];
+    for (let i = 0; i < Math.max(ops.length, 1); i += CHUNK) {
+      const chunk = ops.slice(i, i + CHUNK);
+      const upserts = chunk.flatMap((o) => (o.kind === 'up' ? [o.task] : []));
+      const deletes = chunk.flatMap((o) => (o.kind === 'del' ? [o.id] : []));
+      const withMeta = i === 0 && changes.meta !== undefined;
+      await post({ upserts, deletes, ...(withMeta ? { state: changes.meta } : {}) });
+      for (const t of upserts) synced?.tasks.set(t.id, JSON.stringify(t));
+      for (const id of deletes) synced?.tasks.delete(id);
+      if (withMeta && synced) synced.meta = changes.metaJson;
+    }
+    retryMs = 0;
+  } catch (err) {
+    failed = err instanceof Error ? err : new Error('Saving failed.');
+  } finally {
+    inflight = false;
+  }
+  if (failed) {
+    const status = failed instanceof SaveError ? failed.status : 0;
+    if (status === 401) return;
+    if (status === 400 || status === 413) {
+      // The server refused the data itself; retrying won't help until the user changes something.
+      if (!hadError) toast(`Changes couldn’t be saved: ${failed.message}`, { kind: 'error' });
+      syncStatus.value = 'error';
+      return;
+    }
+    syncStatus.value = status === 0 ? 'offline' : 'error';
+    retryMs = Math.min(Math.max(retryMs * 2, 3000), 60_000);
+    scheduleFlush(retryMs);
+    return;
+  }
+  if (diff(state.value)) scheduleFlush(300);
+  else {
+    setDirty(false);
+    syncStatus.value = 'saved';
+  }
+}
+
+async function fetchServerData(): Promise<ServerData> {
+  const res = await fetch('/api/data', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+  if (res.status === 401) {
+    window.location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+    throw new Error('Signed out.');
+  }
+  if (!res.ok) throw new Error(`Could not load your tasks (${res.status}).`);
+  return (await res.json()) as ServerData;
+}
+
+function fromServer(data: ServerData): AppState | null {
+  if (!data.state) return null;
+  return parseState(JSON.stringify({ ...data.state, tasks: data.tasks }));
+}
+
+/** Keep local edits that never reached the server, on top of the server's copy. */
+function mergeLocal(remote: AppState, local: AppState): AppState {
+  const byId = new Map(remote.tasks.map((t) => [t.id, t]));
+  for (const t of local.tasks) byId.set(t.id, t);
+  return { ...local, seq: Math.max(local.seq, remote.seq), tasks: [...byId.values()] };
+}
+
+function withAccount(s: AppState, user: SessionUser): AppState {
+  const name = user.name || user.email;
+  s.profile = { ...s.profile, id: SELF_ID, name, email: user.email };
+  const me = s.members.find((m) => m.id === SELF_ID);
+  if (me) {
+    me.name = name;
+    me.email = user.email;
+  }
+  // Empty the trash of anything older than 30 days.
+  const cutoff = Date.now() - TRASH_DAYS * DAY;
+  s.tasks = s.tasks.filter((t) => t.deletedAt == null || t.deletedAt > cutoff);
+  return s;
+}
+
+/** Connect to the server after starting offline, merging anything edited meanwhile. */
+async function reconnect() {
+  if (synced || !currentUser) return;
+  try {
+    const data = await fetchServerData();
+    const remote = data.exists ? fromServer(data) : null;
+    synced = remote ? snapshotOf(remote) : { tasks: new Map(), meta: '' };
+    if (remote) state.value = withAccount(mergeLocal(remote, state.value), currentUser);
+    loadError.value = null;
+    scheduleFlush(0);
+  } catch {
+    syncStatus.value = 'offline';
+  }
+}
+
+/** Pick up changes made on another device when the user comes back to this tab. */
+async function refreshFromServer() {
+  if (!synced || !currentUser || inflight || flushTimer || Date.now() - lastRefresh < 15_000) return;
+  if (diff(state.value)) return;
+  lastRefresh = Date.now();
+  const before = state.value;
+  try {
+    const data = await fetchServerData();
+    const remote = data.exists ? fromServer(data) : null;
+    // Skip if the user edited something while we were fetching.
+    if (!remote || state.value !== before || !currentUser) return;
+    const snap = snapshotOf(remote);
+    const next = withAccount(remote, currentUser);
+    const same = JSON.stringify(metaOf(next)) === JSON.stringify(metaOf(before)) && next.tasks.length === before.tasks.length && before.tasks.every((t) => snap.tasks.get(t.id) === JSON.stringify(t));
+    if (same) return;
+    synced = snap;
+    state.value = next;
+  } catch {
+    /* Stay on the local copy; the next save or focus will try again. */
+  }
+}
+
+/** Permanently delete the account on the server, then clear this browser's copy of the user's data. */
 export async function deleteAccount() {
   const res = await fetch('/api/me', { method: 'DELETE', credentials: 'same-origin', headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not delete your account. Try again.');
   const key = currentKey;
-  currentKey = null; // stop the persistence effect from writing it back
+  const user = currentUser;
+  // Stop saving before clearing, so nothing is written back.
+  currentKey = null;
+  currentUser = null;
+  synced = null;
+  if (flushTimer) clearTimeout(flushTimer);
   try {
     if (key) localStorage.removeItem(key);
+    if (user) localStorage.removeItem(dirtyKey(user.id));
   } catch {
     /* Storage may be unavailable; the server data is already gone. */
   }
   window.location.href = '/';
 }
 
-export function initStore(user: SessionUser) {
-  currentKey = stateKey(user.id);
-  let raw = localStorage.getItem(currentKey);
+/**
+ * Load the signed-in user's data from the server. The first time an account is used, tasks
+ * already saved in this browser (or sample data for a brand-new user) are uploaded.
+ * Throws when the server can't be reached and there's no local copy to work from.
+ */
+export async function initStore(user: SessionUser) {
+  const key = stateKey(user.id);
+  let raw = localStorage.getItem(key);
   if (!raw) {
     raw = localStorage.getItem(LEGACY_STATE_KEY);
     if (raw) localStorage.removeItem(LEGACY_STATE_KEY);
   }
-  const loaded = parseState(raw);
-  if (raw && !loaded) loadError.value = 'Saved data could not be read, so sample data was loaded instead.';
-  const profile = { id: SELF_ID, name: user.name || user.email, email: user.email, title: '' };
-  const s = loaded ?? makeSeed(profile);
-  s.profile = { ...s.profile, name: profile.name, email: profile.email };
-  const me = s.members.find((m) => m.id === SELF_ID);
-  if (me) {
-    me.name = profile.name;
-    me.email = profile.email;
+  const local = parseState(raw);
+  const dirty = localStorage.getItem(dirtyKey(user.id)) === '1';
+  const seed = () => makeSeed({ id: SELF_ID, name: user.name || user.email, email: user.email, title: '' });
+
+  let data: ServerData | null = null;
+  try {
+    data = await fetchServerData();
+  } catch (err) {
+    if (!local) throw err;
   }
-  // Empty the trash of anything older than 30 days.
-  const cutoff = Date.now() - TRASH_DAYS * DAY;
-  s.tasks = s.tasks.filter((t) => t.deletedAt == null || t.deletedAt > cutoff);
-  state.value = s;
+
+  let s: AppState;
+  const remote = data?.exists ? fromServer(data) : null;
+  if (remote) {
+    synced = snapshotOf(remote);
+    s = dirty && local ? mergeLocal(remote, local) : remote;
+  } else if (data) {
+    // First sign-in with server storage (or an unreadable server copy): upload what this browser has.
+    synced = { tasks: new Map(), meta: '' };
+    if (raw && !local) loadError.value = 'Saved data could not be read, so sample data was loaded instead.';
+    s = local ?? seed();
+  } else {
+    synced = null;
+    s = local as AppState;
+    syncStatus.value = 'offline';
+    loadError.value = 'Can’t reach the server, so you’re working offline. Changes will sync when you reconnect.';
+  }
+
+  currentUser = user;
+  currentKey = key;
+  state.value = withAccount(s, user);
+  scheduleFlush(0);
 }
 
 if (typeof window !== 'undefined') {
@@ -99,13 +342,31 @@ if (typeof window !== 'undefined') {
       localStorage.setItem(currentKey, JSON.stringify(value));
       localStorage.setItem(THEME_KEY, value.settings.theme);
     } catch {
-      toast('Changes could not be saved. Browser storage may be full.', { kind: 'error' });
+      toast('Changes could not be saved on this device. Browser storage may be full.', { kind: 'error' });
     }
+    setDirty(true);
+    if (synced) scheduleFlush();
   });
   window.addEventListener('storage', (e) => {
     if (currentKey && e.key === currentKey) {
       const next = parseState(e.newValue);
       if (next) state.value = next;
+    }
+  });
+  window.addEventListener('online', () => {
+    if (!synced) void reconnect();
+    else scheduleFlush(0);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (!synced) void reconnect();
+      else void refreshFromServer();
+    } else if (synced && !inflight) {
+      // Leaving the page: send small pending changes now, in case the tab is closed.
+      const changes = diff(state.value);
+      if (!changes || changes.upserts.length + changes.deletes.length > 50) return;
+      const body = { upserts: changes.upserts, deletes: changes.deletes, ...(changes.meta !== undefined ? { state: changes.meta } : {}) };
+      if (JSON.stringify(body).length < 60_000) void post(body, true).catch(() => {});
     }
   });
 }

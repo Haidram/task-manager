@@ -12,6 +12,7 @@ import {
   toast,
   undo,
   unreadCount,
+  syncStatus,
   updateSettings,
 } from '../lib/store';
 import type { AppNotification } from '../lib/types';
@@ -311,6 +312,7 @@ function Topbar() {
         <Button variant="primary" icon="plus" onClick={() => openQuickAdd()} class="h-12 rounded-[14px] px-5 text-[15px] font-semibold max-sm:w-12 max-sm:px-0" aria-label="Add task">
           <span class="hidden sm:inline">Add task</span>
         </Button>
+        <SyncBadge />
         <NotificationsMenu />
         <Popover
           label="Account"
@@ -331,6 +333,9 @@ function Topbar() {
               <div class="px-2 py-2">
                 <p class="truncate text-sm font-medium">{s.profile.name}</p>
                 <p class="truncate text-xs text-secondary">{s.profile.email}</p>
+                <p class="mt-1 text-xs text-mute" aria-live="polite">
+                  {SYNC_LABEL[syncStatus.value]}
+                </p>
               </div>
               <MenuSeparator />
               <MenuItem icon="user" onSelect={() => { close(); window.location.href = '/app/profile'; }}>
@@ -351,6 +356,25 @@ function Topbar() {
         </Popover>
       </div>
     </header>
+  );
+}
+
+const SYNC_LABEL = {
+  saved: 'All changes saved',
+  saving: 'Saving…',
+  offline: 'Offline. Changes will sync when you reconnect.',
+  error: 'Some changes aren’t saved yet.',
+} as const;
+
+/** Only shown when changes can't reach the server, so the user knows their work is local for now. */
+function SyncBadge() {
+  const status = syncStatus.value;
+  if (status !== 'offline' && status !== 'error') return null;
+  return (
+    <span role="status" title={SYNC_LABEL[status]} class="inline-flex h-8 items-center gap-1.5 rounded-full border border-warning/40 px-3 text-xs font-medium text-warning">
+      <Icon name="alert" size={13} />
+      <span class="hidden sm:inline">{status === 'offline' ? 'Offline' : 'Not saved'}</span>
+    </span>
   );
 }
 

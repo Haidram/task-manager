@@ -1,9 +1,9 @@
 import { env } from 'cloudflare:workers';
 import init from '../../migrations/0001_init.sql?raw';
 import rateLimits from '../../migrations/0002_rate_limits.sql?raw';
+import userData from '../../migrations/0003_user_data.sql?raw';
 
-const schema = `${init}
-${rateLimits}`;
+const schema = [init, rateLimits, userData].join(';\n');
 
 let ready: Promise<void> | null = null;
 

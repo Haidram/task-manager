@@ -4,8 +4,10 @@ A task manager built with Astro, Preact, Tailwind CSS 4 and TypeScript, deployab
 
 **Current status:** anyone can sign in with Google or Microsoft (or you can limit sign-in to an allow
 list), and can connect Gmail and Outlook to bring starred/flagged email into the Inbox. Accounts, sessions, connected
-mailboxes and inbox items are stored in Cloudflare D1. Tasks themselves are still stored in each
-user's browser (`localStorage`, kept separately per account); moving tasks to D1 is the next step.
+mailboxes, inbox items and each user's tasks and settings are stored in Cloudflare D1. The browser keeps
+a copy in `localStorage` so the app opens instantly and works offline; edits sync to the server
+automatically (`src/app/lib/store.ts` → `/api/data`). Tasks are private to each account; there's no
+shared team workspace yet.
 
 ### Features
 

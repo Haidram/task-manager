@@ -213,7 +213,7 @@ export function Settings() {
             <IntegrationsSection />
           </Section>
 
-          <Section id="data" title="Data" description="Your tasks are stored in this browser for your account.">
+          <Section id="data" title="Data" description="Your tasks are saved to your account and sync across your devices.">
             <div class="flex flex-wrap gap-2">
               <Button icon="download" onClick={exportData}>
                 Export JSON

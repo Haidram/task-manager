@@ -104,10 +104,12 @@ export async function destroySession(ctx: APIContext): Promise<void> {
   ctx.cookies.delete(SESSION_COOKIE, { path: '/' });
 }
 
-/** Permanently delete a user. Sessions, identities, mailboxes and inbox items go with it. */
+/** Permanently delete a user. Tasks, workspace data, sessions, identities, mailboxes and inbox items go with it. */
 export async function deleteUser(userId: string): Promise<void> {
   const d = await db();
   await d.batch([
+    d.prepare('DELETE FROM user_tasks WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM user_state WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM inbox_items WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM mail_accounts WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
