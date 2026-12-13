@@ -4,6 +4,7 @@ import { createSession, getUser, isAllowed, upsertUser } from '../../../../serve
 import { encrypt, newId } from '../../../../server/crypto';
 import { db, now } from '../../../../server/db';
 import { type AccountRow, syncAccount } from '../../../../server/mail';
+import { clientIp, LIMITS, rateLimit } from '../../../../server/ratelimit';
 import { client, fetchIdentity, isProvider, OAUTH_COOKIE, type Provider, type Purpose, safeNext } from '../../../../server/oauth';
 
 export const prerender = false;
@@ -38,6 +39,7 @@ export const GET: APIRoute = async (ctx) => {
   const pending = readPending(ctx.cookies.get(OAUTH_COOKIE)?.value);
   ctx.cookies.delete(OAUTH_COOKIE, { path: '/api/oauth' });
   const failTo = pending?.purpose === 'connect' ? '/app/settings?error=' : '/login?error=';
+  if (await rateLimit(`oauth:${clientIp(ctx)}`, LIMITS.oauth.limit, LIMITS.oauth.windowMs)) return ctx.redirect(`${failTo}rate_limited`);
 
   const state = ctx.url.searchParams.get('state');
   const code = ctx.url.searchParams.get('code');

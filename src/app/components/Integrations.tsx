@@ -11,6 +11,7 @@ const CONNECT_ERRORS: Record<string, string> = {
   no_refresh: 'The provider didn’t return offline access. Remove the app from your account’s connected apps, then connect again.',
   not_configured: 'This provider isn’t set up on the server yet. An admin needs to add the OAuth credentials.',
   oauth_failed: 'The connection couldn’t be completed. Try again.',
+  rate_limited: 'Too many attempts. Wait a few minutes, then try again.',
   unverified: 'That account’s email address isn’t verified, so it can’t be connected.',
 };
 

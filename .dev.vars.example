@@ -5,5 +5,5 @@ MICROSOFT_CLIENT_ID=
 MICROSOFT_CLIENT_SECRET=
 # Generate with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ENCRYPTION_KEY=
-# Comma-separated, e.g. ada@example.com,@yourcompany.com
-ALLOWED_EMAILS=
+# Who may sign in: * for everyone, or comma-separated emails and @domain entries, e.g. ada@example.com,@yourcompany.com
+ALLOWED_EMAILS=*

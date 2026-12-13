@@ -3,6 +3,7 @@ import { requireUser } from '../../../server/auth';
 import { decrypt } from '../../../server/crypto';
 import { db } from '../../../server/db';
 import { error, json, readJson, sameOrigin } from '../../../server/http';
+import { LIMITS, rateLimit, tooManyRequests } from '../../../server/ratelimit';
 import { type AccountRow, publicAccount, syncAccount } from '../../../server/mail';
 
 export const prerender = false;
@@ -18,6 +19,8 @@ export const PATCH: APIRoute = async (ctx) => {
   if (!sameOrigin(ctx)) return error(403, 'Cross-site request blocked.');
   const user = await requireUser(ctx);
   if (user instanceof Response) return user;
+  const wait = await rateLimit(`sync:${user.id}`, LIMITS.sync.limit, LIMITS.sync.windowMs);
+  if (wait) return tooManyRequests(wait);
   const account = await load(user.id, ctx.params.id);
   if (!account) return error(404, 'Mailbox not found.');
   const body = await readJson<{ filterMode?: string; filterValue?: string }>(ctx);

@@ -174,7 +174,7 @@ export async function syncAccount(a: AccountRow, origin: string): Promise<{ adde
               `INSERT OR IGNORE INTO inbox_items (id, user_id, account_id, external_id, from_name, from_email, subject, snippet, web_url, received_at, status, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`,
             )
-            .bind(newId(), a.user_id, a.id, m.externalId, m.fromName.slice(0, 200), m.fromEmail.slice(0, 200), m.subject.slice(0, 300), m.snippet.slice(0, 400), m.webUrl.slice(0, 1000), m.receivedAt, t),
+            .bind(newId(), a.user_id, a.id, m.externalId, m.fromName.slice(0, 200), m.fromEmail.slice(0, 200), m.subject.slice(0, 300), m.snippet.slice(0, 255), m.webUrl.slice(0, 1000), m.receivedAt, t),
         ),
       );
     }

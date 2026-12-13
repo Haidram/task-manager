@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { requireUser } from '../../../server/auth';
 import { db, now } from '../../../server/db';
 import { error, json, readJson, sameOrigin } from '../../../server/http';
+import { LIMITS, rateLimit, tooManyRequests } from '../../../server/ratelimit';
 import { type AccountRow, syncAccount } from '../../../server/mail';
 
 export const prerender = false;
@@ -13,6 +14,8 @@ export const POST: APIRoute = async (ctx) => {
   if (!sameOrigin(ctx)) return error(403, 'Cross-site request blocked.');
   const user = await requireUser(ctx);
   if (user instanceof Response) return user;
+  const wait = await rateLimit(`sync:${user.id}`, LIMITS.sync.limit, LIMITS.sync.windowMs);
+  if (wait) return tooManyRequests(wait);
   const body = await readJson<{ force?: boolean }>(ctx);
   const d = await db();
   const rows = await d.prepare('SELECT * FROM mail_accounts WHERE user_id = ?').bind(user.id).all<AccountRow>();

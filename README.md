@@ -2,8 +2,8 @@
 
 A task manager built with Astro, Preact, Tailwind CSS 4 and TypeScript, deployable to Cloudflare Workers.
 
-**Current status:** team members sign in with Google or Microsoft (limited to an allow list), and can
-connect Gmail and Outlook to bring starred/flagged email into the Inbox. Accounts, sessions, connected
+**Current status:** anyone can sign in with Google or Microsoft (or you can limit sign-in to an allow
+list), and can connect Gmail and Outlook to bring starred/flagged email into the Inbox. Accounts, sessions, connected
 mailboxes and inbox items are stored in Cloudflare D1. Tasks themselves are still stored in each
 user's browser (`localStorage`, kept separately per account); moving tasks to D1 is the next step.
 
@@ -23,11 +23,15 @@ subject, sender, a short preview and a link are stored; tokens are AES-GCM encry
 **1. Google (sign-in + Gmail)** at [console.cloud.google.com](https://console.cloud.google.com)
 1. Create a project, then enable the **Gmail API** (APIs & Services → Library).
 2. Configure the OAuth consent screen (Google Auth Platform):
-   - If your team uses **Google Workspace**, choose **Internal**: no review needed and no expiry limit.
-   - Otherwise choose **External** and keep it in **Testing**. Add each teammate's Google address under
-     *Test users* (max 100). Note: in Testing, Google expires mail access after **7 days**, so people click
-     **Reconnect** in Settings weekly. Publishing removes this but requires Google's verification review.
+   - Choose **External**. Set the app home page to the site root and the privacy policy to `/privacy`
+     (for example `https://task-tracker-application.siddiquisaahab28.workers.dev/privacy`).
    - Data access: add `openid`, `email`, `profile` and `https://www.googleapis.com/auth/gmail.readonly`.
+   - **Public launch:** Audience → **Publish app** (status *In production*). Google sign-in then works for
+     everyone. Because `gmail.readonly` is a *restricted* scope, until Google verifies the app people who
+     connect Gmail see an "unverified app" warning and only **100 users** in total can connect Gmail.
+     Removing that cap needs Google's verification plus a yearly third-party security assessment (CASA).
+   - While the app stays in **Testing**, only the addresses listed under *Test users* can sign in with
+     Google at all, and Gmail access expires after **7 days** (people click **Reconnect** weekly).
 3. Clients → Create client → **Web application**, with these authorized redirect URIs:
    - `http://localhost:4321/api/oauth/google/callback`
    - `https://task-tracker-application.siddiquisaahab28.workers.dev/api/oauth/google/callback`
@@ -43,22 +47,27 @@ subject, sender, a short preview and a link are stored; tokens are AES-GCM encry
 4. Certificates & secrets → New client secret. Copy the **Value** (it expires; note the date).
 5. Copy the **Application (client) ID** from Overview.
 
-**3. Local secrets:** copy `.dev.vars.example` to `.dev.vars` and fill it in. `ALLOWED_EMAILS` is a
-comma-separated list of emails and/or `@domain.com` entries; anyone else is refused.
+**3. Local secrets:** copy `.dev.vars.example` to `.dev.vars` and fill it in. `ALLOWED_EMAILS` controls
+who can sign in: `*` for everyone (public app), or a comma-separated list of emails and/or
+`@domain.com` entries (anyone else is refused). Empty means nobody can sign in.
 Without OAuth credentials, the local dev server offers a development-only name + email sign-in
 (disabled in production builds).
 
 **4. Production secrets** (run once per value, then redeploy with `npx cf deploy`):
 
 ```sh
-npx cf workers secrets update GOOGLE_CLIENT_ID --worker task-tracker-application --text "…"
-npx cf workers secrets update GOOGLE_CLIENT_SECRET --worker task-tracker-application --text "…"
-npx cf workers secrets update MICROSOFT_CLIENT_ID --worker task-tracker-application --text "…"
-npx cf workers secrets update MICROSOFT_CLIENT_SECRET --worker task-tracker-application --text "…"
-npx cf workers secrets update ALLOWED_EMAILS --worker task-tracker-application --text "you@example.com,@yourcompany.com"
+npx cf workers secrets update GOOGLE_CLIENT_ID --worker task-tracker-application --type secret_text --text "…"
+npx cf workers secrets update GOOGLE_CLIENT_SECRET --worker task-tracker-application --type secret_text --text "…"
+npx cf workers secrets update MICROSOFT_CLIENT_ID --worker task-tracker-application --type secret_text --text "…"
+npx cf workers secrets update MICROSOFT_CLIENT_SECRET --worker task-tracker-application --type secret_text --text "…"
+npx cf workers secrets update ALLOWED_EMAILS --worker task-tracker-application --type secret_text --text "*"   # or "you@example.com,@yourcompany.com"
 # Generate a fresh key for production; don't reuse the local one:
-npx cf workers secrets update ENCRYPTION_KEY --worker task-tracker-application --text "$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")"
+npx cf workers secrets update ENCRYPTION_KEY --worker task-tracker-application --type secret_text --text "$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")"
 ```
+
+Abuse protection: sign-in attempts are limited to 30 per IP per 10 minutes, mailbox syncs and filter
+changes to 20 per user per 10 minutes, and inbox updates to 120 per user per minute (counters live in D1).
+Users can delete their account and all server-side data from Profile → Delete account.
 
 Changing `ENCRYPTION_KEY` later makes stored mailbox tokens unreadable, so everyone would need to reconnect.
 

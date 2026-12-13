@@ -54,6 +54,20 @@ let currentKey: string | null = null;
  * Load the signed-in user's data. On first sign-in, data saved before accounts existed
  * is adopted so nothing is lost, then removed so another user on this browser can't inherit it.
  */
+/** Permanently delete the account on the server, then clear this browser's copy of the user's tasks. */
+export async function deleteAccount() {
+  const res = await fetch('/api/me', { method: 'DELETE', credentials: 'same-origin', headers: { accept: 'application/json' } });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not delete your account. Try again.');
+  const key = currentKey;
+  currentKey = null; // stop the persistence effect from writing it back
+  try {
+    if (key) localStorage.removeItem(key);
+  } catch {
+    /* Storage may be unavailable; the server data is already gone. */
+  }
+  window.location.href = '/';
+}
+
 export function initStore(user: SessionUser) {
   currentKey = stateKey(user.id);
   let raw = localStorage.getItem(currentKey);

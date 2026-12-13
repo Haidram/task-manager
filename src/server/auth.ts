@@ -14,12 +14,16 @@ export interface User {
   name: string;
 }
 
-/** Team-only access: ALLOWED_EMAILS lists emails and/or "@domain.com" entries. Empty means nobody. */
+/**
+ * Who may sign in. ALLOWED_EMAILS is "*" for everyone, or a comma-separated list
+ * of emails and/or "@domain.com" entries. Empty means nobody.
+ */
 export function isAllowed(email: string): boolean {
   const list = (env.ALLOWED_EMAILS ?? '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
+  if (list.includes('*')) return true;
   const e = email.trim().toLowerCase();
   return list.some((entry) => (entry.startsWith('@') ? e.endsWith(entry) : e === entry));
 }
@@ -98,6 +102,18 @@ export async function destroySession(ctx: APIContext): Promise<void> {
     await d.prepare('DELETE FROM sessions WHERE id = ?').bind(await sha256(token)).run();
   }
   ctx.cookies.delete(SESSION_COOKIE, { path: '/' });
+}
+
+/** Permanently delete a user. Sessions, identities, mailboxes and inbox items go with it. */
+export async function deleteUser(userId: string): Promise<void> {
+  const d = await db();
+  await d.batch([
+    d.prepare('DELETE FROM inbox_items WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM mail_accounts WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM oauth_identities WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM users WHERE id = ?').bind(userId),
+  ]);
 }
 
 /** Use at the top of every protected endpoint: returns the user or a 401 response. */

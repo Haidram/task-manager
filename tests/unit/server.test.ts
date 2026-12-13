@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { isAllowed } from '../../src/server/auth';
 import { decrypt, encrypt, sha256 } from '../../src/server/crypto';
@@ -63,6 +64,18 @@ describe('access control', () => {
     expect(isAllowed('mei@team.example')).toBe(true);
     expect(isAllowed('eve@example.com')).toBe(false);
     expect(isAllowed('eve@notteam.example.org')).toBe(false);
+  });
+
+  test('"*" lets everyone sign in, and an empty list lets nobody in', () => {
+    const before = env.ALLOWED_EMAILS;
+    try {
+      env.ALLOWED_EMAILS = '*';
+      expect(isAllowed('anyone@gmail.com')).toBe(true);
+      env.ALLOWED_EMAILS = '';
+      expect(isAllowed('ada@example.com')).toBe(false);
+    } finally {
+      env.ALLOWED_EMAILS = before;
+    }
   });
 
   test('redirects stay inside the app', () => {

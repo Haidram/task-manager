@@ -14,7 +14,7 @@ export default defineConfig({
       MICROSOFT_CLIENT_SECRET: bindings.secret(),
       // 32-byte base64 key used to encrypt stored mailbox tokens.
       ENCRYPTION_KEY: bindings.secret(),
-      // Comma-separated emails (or @domain.com entries) allowed to sign in.
+      // Who may sign in: "*" for everyone, or comma-separated emails / @domain.com entries.
       ALLOWED_EMAILS: bindings.secret(),
     },
   },

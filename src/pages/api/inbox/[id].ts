@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { requireUser } from '../../../server/auth';
 import { db } from '../../../server/db';
 import { error, json, readJson, sameOrigin } from '../../../server/http';
+import { LIMITS, rateLimit, tooManyRequests } from '../../../server/ratelimit';
 
 export const prerender = false;
 
@@ -10,6 +11,8 @@ export const PATCH: APIRoute = async (ctx) => {
   if (!sameOrigin(ctx)) return error(403, 'Cross-site request blocked.');
   const user = await requireUser(ctx);
   if (user instanceof Response) return user;
+  const wait = await rateLimit(`write:${user.id}`, LIMITS.write.limit, LIMITS.write.windowMs);
+  if (wait) return tooManyRequests(wait);
   const body = await readJson<{ status?: string; taskId?: string | null }>(ctx);
   const status = body?.status;
   if (status !== 'new' && status !== 'converted' && status !== 'archived') return error(400, 'Status must be new, converted or archived.');

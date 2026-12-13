@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks';
-import { liveTasks, state, toast, updateProfile } from '../lib/store';
+import { deleteAccount, liveTasks, state, toast, updateProfile } from '../lib/store';
 import { computeInsights, isDone } from '../lib/tasks';
 import { SELF_ID } from '../lib/types';
-import { Avatar, Button, Card, PageHeader } from '../ui/primitives';
+import { Avatar, Button, Card, ConfirmDialog, PageHeader } from '../ui/primitives';
 
 export function Profile() {
   const s = state.value;
@@ -10,6 +10,7 @@ export function Profile() {
   const email = s.profile.email;
   const [title, setTitle] = useState(s.profile.title);
   const [errors, setErrors] = useState<{ name?: string }>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const mine = liveTasks.value.filter((t) => t.assigneeId === SELF_ID);
   const stats = computeInsights(mine, 30, Date.now(), s.settings.weekStart);
   const dirty = name !== s.profile.name || title !== s.profile.title;
@@ -80,6 +81,26 @@ export function Profile() {
           </div>
         ))}
       </div>
+
+      <section aria-labelledby="danger-title" class="mt-8 rounded-md border border-danger/40 p-5">
+        <h2 id="danger-title" class="text-base font-semibold">Delete account</h2>
+        <p class="mt-1 text-sm text-secondary">
+          Permanently deletes your account, connected mailboxes, imported email and the tasks saved in this browser. This can’t be undone.
+        </p>
+        <Button variant="danger" class="mt-4" onClick={() => setConfirmDelete(true)}>
+          Delete Account…
+        </Button>
+      </section>
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete your account?"
+        body="Your account, connected mailboxes and imported email are deleted from the server, and your tasks are removed from this browser. Gmail access is revoked. This can’t be undone."
+        confirmLabel="Delete Account"
+        onConfirm={() => {
+          deleteAccount().catch((err) => toast(err instanceof Error ? err.message : 'Could not delete your account.', { kind: 'error' }));
+        }}
+        onClose={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }

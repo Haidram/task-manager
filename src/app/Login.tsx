@@ -3,7 +3,8 @@ import { fetchMe } from './lib/session';
 import { Button, buttonClass } from './ui/primitives';
 
 const ERRORS: Record<string, string> = {
-  not_allowed: 'That email isn’t on the team list. Ask your admin to add it, then try again.',
+  not_allowed: 'That account can’t sign in here. Try a different account.',
+  rate_limited: 'Too many sign-in attempts. Wait a few minutes, then try again.',
   unverified: 'That account’s email address isn’t verified. Verify it with the provider or use another account.',
   denied: 'Sign-in was cancelled. Try again when you’re ready.',
   not_configured: 'That sign-in option isn’t set up yet. Ask your admin to add the OAuth credentials.',
