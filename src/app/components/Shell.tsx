@@ -4,7 +4,6 @@ import { timeAgo } from '../lib/dates';
 import {
   checkReminders,
   clearNotifications,
-  inboxCount,
   loadError,
   markAllRead,
   markNotificationRead,
@@ -19,6 +18,7 @@ import type { AppNotification } from '../lib/types';
 import { editor, mobileNavOpen, newTask, openQuickAdd, openTask, paletteOpen, planOpen, quickAddOpen, shortcutsOpen } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
 import { Button, CATEGORY_DOT, IconButton, Kbd, MenuItem, MenuSeparator, Popover } from '../ui/primitives';
+import { counts as inboxCounts, loadInbox } from '../lib/inbox';
 import { CommandPalette } from './CommandPalette';
 import { PlanDialog, ShortcutsDialog, Toaster } from './Overlays';
 import { QuickAdd } from './QuickAdd';
@@ -53,6 +53,11 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
     const id = new URL(window.location.href).searchParams.get('task');
     if (id) openTask(id);
     if (loadError.value) toast(loadError.value, { kind: 'error' });
+  }, []);
+
+  // Inbox badge count. The Inbox page loads its own list.
+  useEffect(() => {
+    if (page !== 'inbox') void loadInbox('new');
   }, []);
 
   // Reminders tick.
@@ -158,7 +163,7 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
 function SidebarContent({ page, collapsed, onNavigate }: { page: PageKey; collapsed: boolean; onNavigate?: () => void }) {
   const s = state.value;
   const openTasks = s.tasks.filter((t) => t.deletedAt == null && t.status !== 'done');
-  const counts: Partial<Record<PageKey, number>> = { inbox: inboxCount.value };
+  const counts: Partial<Record<PageKey, number>> = { inbox: inboxCounts.value.new };
   const linkCls = (active: boolean) =>
     `group flex h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] transition-colors ${
       active ? 'bg-accent-soft font-medium text-accent' : 'text-secondary hover:bg-hover hover:text-ink'

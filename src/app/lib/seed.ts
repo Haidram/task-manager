@@ -1,5 +1,5 @@
 import { DAY, HOUR, MINUTE, addDays, startOfDay } from './dates';
-import type { AppState, Category, InboxItem, Member, Priority, Profile, Recurrence, Status, Task } from './types';
+import type { AppState, Category, Member, Priority, Profile, Recurrence, Status, Task } from './types';
 import { SELF_ID } from './types';
 
 export function uid(): string {
@@ -168,22 +168,12 @@ export function makeSeed(profile: Profile, now = Date.now()): AppState {
     };
   });
 
-  const inbox: InboxItem[] = [
-    { id: uid(), source: 'email', from: 'Priya at Northwind', title: 'Can we move the interview to Thursday?', body: 'Hi! Something came up on our side. Would Thursday at 2pm work instead? Happy to adjust.', receivedAt: now - 25 * MINUTE, status: 'new', taskId: null },
-    { id: uid(), source: 'github', from: 'acme/web · Issue #482', title: 'Checkout button unresponsive on Safari 17', body: 'Steps to reproduce: add an item, open the cart on Safari 17.4, press Checkout. Nothing happens. Console shows a TypeError in payment.js.', receivedAt: now - 2 * HOUR, status: 'new', taskId: null },
-    { id: uid(), source: 'slack', from: '#marketing · Aisha Khan', title: 'Need final screenshots for the launch post by Friday', body: 'Could you export the onboarding screens in both themes? Dropbox folder is fine.', receivedAt: now - 5 * HOUR, status: 'new', taskId: null },
-    { id: uid(), source: 'calendar', from: 'Calendar', title: 'Quarterly planning — prep required', body: 'Event on Monday 10:00. Agenda asks each lead to bring three priorities.', receivedAt: now - 22 * HOUR, status: 'new', taskId: null },
-    { id: uid(), source: 'email', from: 'Finance', title: 'Submit September expenses', body: 'Reminder: expense reports are due by the 5th. Attach receipts in the portal.', receivedAt: now - 2 * DAY, status: 'archived', taskId: null },
-    { id: uid(), source: 'github', from: 'acme/api · PR #1290', title: 'Review requested: rate limiter for public API', body: 'Adds token bucket rate limiting per API key. Please review the config defaults.', receivedAt: now - 3 * DAY, status: 'new', taskId: null },
-  ];
-
   return {
     version: 1,
     seq: tasks.length,
     tasks,
     categories: CATEGORIES,
     members: [{ id: SELF_ID, name: profile.name, email: profile.email }, ...TEAM],
-    inbox,
     notifications: [
       { id: uid(), kind: 'system', taskId: null, title: 'Welcome to Task Manager', body: 'Press ⌘K or Ctrl+K to open the command palette. Press ? for shortcuts.', createdAt: now - 3 * MINUTE, readAt: null },
       { id: uid(), kind: 'overdue', taskId: 't11', title: 'Fix flaky checkout test is overdue', body: 'It was due 3 days ago.', createdAt: now - 30 * MINUTE, readAt: null },

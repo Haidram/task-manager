@@ -1,7 +1,7 @@
 import { Component, type ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { type PageKey, Shell } from './components/Shell';
-import { applyTheme, readSession, state } from './lib/store';
+import { applyTheme, fetchMe, initStore, state } from './lib/store';
 import { Button } from './ui/primitives';
 import { Calendar } from './views/Calendar';
 import { Home } from './views/Home';
@@ -44,14 +44,31 @@ class ErrorBoundary extends Component<{ children: ComponentChildren }, { error: 
 
 export default function App({ page }: { page: PageKey }) {
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
-    if (!readSession()) {
-      window.location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
-      return;
-    }
-    applyTheme(state.value.settings.theme);
-    setReady(true);
+    fetchMe()
+      .then((user) => {
+        if (!user) {
+          window.location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+          return;
+        }
+        initStore(user);
+        applyTheme(state.value.settings.theme);
+        setReady(true);
+      })
+      .catch((err: unknown) => setFailed(err instanceof Error ? err.message : 'Could not reach the server.'));
   }, []);
+  if (failed) {
+    return (
+      <div role="alert" class="mx-auto max-w-md py-24 text-center">
+        <h1 class="text-xl font-semibold">Can’t connect right now</h1>
+        <p class="mt-2 text-sm text-secondary">{failed} Check your connection, then reload.</p>
+        <Button class="mt-4" onClick={() => window.location.reload()}>
+          Reload Page
+        </Button>
+      </div>
+    );
+  }
   if (!ready) return null;
   const View = VIEWS[page];
   return (

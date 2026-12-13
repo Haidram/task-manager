@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { IntegrationsSection } from '../components/Integrations';
 import { SelectField } from '../components/TaskEditor';
 import { formatDuration } from '../lib/dates';
 import { clearAllTasks, commit, createCategory, resetDemoData, state, toast, updateSettings } from '../lib/store';
@@ -22,13 +23,6 @@ const THEMES: { value: ThemePref; label: string; icon: IconName }[] = [
 ];
 
 const COLORS: CategoryColor[] = ['blue', 'violet', 'teal', 'pink', 'amber', 'gray'];
-
-const INTEGRATIONS: { name: string; icon: IconName; body: string }[] = [
-  { name: 'Email', icon: 'mail', body: 'Forward emails to a personal address to create tasks.' },
-  { name: 'GitHub', icon: 'github', body: 'Bring assigned issues and review requests into the Inbox.' },
-  { name: 'Slack', icon: 'message', body: 'Save messages as tasks with a shortcut.' },
-  { name: 'Calendar', icon: 'calendar', body: 'Import events and publish your tasks as a calendar feed.' },
-];
 
 function Section({ id, title, description, children }: { id: string; title: string; description: string; children: preact.ComponentChildren }) {
   return (
@@ -215,27 +209,11 @@ export function Settings() {
             </form>
           </Section>
 
-          <Section id="integrations" title="Integrations" description="Connect your tools so work flows into the Inbox.">
-            <ul class="grid gap-3 sm:grid-cols-2">
-              {INTEGRATIONS.map((i) => (
-                <li key={i.name} class="flex items-start gap-3 rounded-md border border-divider p-3">
-                  <span class="inline-flex size-8 shrink-0 items-center justify-center rounded-sm border border-divider bg-panel">
-                    <Icon name={i.icon} size={16} />
-                  </span>
-                  <div class="min-w-0">
-                    <p class="flex items-center gap-2 text-sm font-medium">
-                      {i.name}
-                      <span class="rounded bg-hover px-1.5 text-[11px] font-medium text-secondary">Planned</span>
-                    </p>
-                    <p class="mt-0.5 text-sm text-secondary">{i.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <p class="mt-3 text-xs text-mute">Integrations need the hosted backend and will be enabled in a later release.</p>
+          <Section id="integrations" title="Integrations" description="Connect Gmail or Outlook to bring email into your Inbox.">
+            <IntegrationsSection />
           </Section>
 
-          <Section id="data" title="Data" description="Your data is stored in this browser.">
+          <Section id="data" title="Data" description="Your tasks are stored in this browser for your account.">
             <div class="flex flex-wrap gap-2">
               <Button icon="download" onClick={exportData}>
                 Export JSON
@@ -253,7 +231,7 @@ export function Settings() {
       <ConfirmDialog
         open={confirm === 'reset'}
         title="Reset sample data?"
-        body="All tasks, inbox items and notifications are replaced with fresh sample data. You can undo right after."
+        body="All tasks and notifications are replaced with fresh sample data. Connected mailboxes are not affected. You can undo right after."
         confirmLabel="Reset Data"
         onConfirm={resetDemoData}
         onClose={() => setConfirm(null)}
@@ -261,7 +239,7 @@ export function Settings() {
       <ConfirmDialog
         open={confirm === 'clear'}
         title="Delete all tasks?"
-        body="Every task, inbox item and notification is removed. You can undo right after."
+        body="Every task and notification is removed. Connected mailboxes are not affected. You can undo right after."
         confirmLabel="Delete Everything"
         onConfirm={clearAllTasks}
         onClose={() => setConfirm(null)}

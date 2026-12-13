@@ -7,24 +7,23 @@ import { Avatar, Button, Card, PageHeader } from '../ui/primitives';
 export function Profile() {
   const s = state.value;
   const [name, setName] = useState(s.profile.name);
-  const [email, setEmail] = useState(s.profile.email);
+  const email = s.profile.email;
   const [title, setTitle] = useState(s.profile.title);
-  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [errors, setErrors] = useState<{ name?: string }>({});
   const mine = liveTasks.value.filter((t) => t.assigneeId === SELF_ID);
   const stats = computeInsights(mine, 30, Date.now(), s.settings.weekStart);
-  const dirty = name !== s.profile.name || email !== s.profile.email || title !== s.profile.title;
+  const dirty = name !== s.profile.name || title !== s.profile.title;
 
   const save = (e: Event) => {
     e.preventDefault();
     const next: typeof errors = {};
     if (!name.trim()) next.name = 'Enter your name.';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) next.email = 'Enter a valid email, like name@example.com.';
     setErrors(next);
-    if (next.name || next.email) {
-      document.getElementById(next.name ? 'profile-name' : 'profile-email')?.focus();
+    if (next.name) {
+      document.getElementById('profile-name')?.focus();
       return;
     }
-    updateProfile({ name: name.trim(), email: email.trim(), title: title.trim() });
+    updateProfile({ name: name.trim(), title: title.trim() });
     toast('Profile saved');
   };
 
@@ -51,8 +50,8 @@ export function Profile() {
             <label for="profile-email" class="label">
               Email
             </label>
-            <input id="profile-email" name="email" type="email" autocomplete="email" spellcheck={false} class="field" value={email} aria-invalid={errors.email ? 'true' : undefined} aria-describedby={errors.email ? 'email-err' : undefined} onInput={(e) => setEmail(e.currentTarget.value)} />
-            {errors.email && <p id="email-err" class="mt-1 text-sm text-danger">{errors.email}</p>}
+            <input id="profile-email" name="email" type="email" class="field opacity-70" value={email} readOnly aria-describedby="email-help" />
+            <p id="email-help" class="mt-1 text-xs text-mute">Your sign-in email comes from your Google or Microsoft account.</p>
           </div>
           <div>
             <label for="profile-title" class="label">

@@ -1,0 +1,9 @@
+# Copy to .dev.vars and fill in. See README → Email integrations.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+MICROSOFT_CLIENT_ID=
+MICROSOFT_CLIENT_SECRET=
+# Generate with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+ENCRYPTION_KEY=
+# Comma-separated, e.g. ada@example.com,@yourcompany.com
+ALLOWED_EMAILS=

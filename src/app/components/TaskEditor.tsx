@@ -2,10 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { dateKey, formatDateTime, fromDateKey, fromLocalInput, timeAgo, toLocalInput } from '../lib/dates';
 import { describeRecurrence } from '../lib/recurrence';
 import { uid } from '../lib/seed';
-import { commit, completeTask, createCategory, createTask, deleteTasks, newTaskDefaults, state, tasksById, toast, updateTask } from '../lib/store';
+import { completeTask, createCategory, createTask, deleteTasks, newTaskDefaults, state, tasksById, toast, updateTask } from '../lib/store';
 import { blockers, isDone, live, progress, wouldCreateCycle } from '../lib/tasks';
 import type { Frequency, Recurrence, Task } from '../lib/types';
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from '../lib/types';
+import { setItemStatus } from '../lib/inbox';
 import { closeEditor, editor } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
 import { Button, Dialog, IconButton, MenuItem, Popover, ProgressBar, Segmented } from '../ui/primitives';
@@ -110,15 +111,7 @@ function EditorDialog({ existing, draft, inboxId, missing }: { existing?: Task; 
       updateTask(existing.id, payload, `Saved “${title.length > 40 ? `${title.slice(0, 39)}…` : title}”`);
     } else {
       const created = createTask(payload);
-      if (inboxId) {
-        commit(null, (d) => {
-          const item = d.inbox.find((i) => i.id === inboxId);
-          if (item) {
-            item.status = 'converted';
-            item.taskId = created.id;
-          }
-        });
-      }
+      if (inboxId) void setItemStatus(inboxId, 'converted', created.id);
     }
     closeEditor();
   };

@@ -6,31 +6,27 @@ import { blockers, isDone, live } from './tasks';
 import type { AppNotification, AppState, Category, Profile, Settings, Status, Task, ThemePref } from './types';
 import { SELF_ID } from './types';
 
-import { SESSION_KEY, STATE_KEY, readSession } from './session';
+import { LEGACY_STATE_KEY, type SessionUser, stateKey } from './session';
 
-export { readSession, signIn, signOut } from './session';
+export { fetchMe, signOut } from './session';
 
 const THEME_KEY = 'tm:theme';
 const TRASH_DAYS = 30;
 
 /* ---------------- State ---------------- */
 
-function loadState(): AppState | null {
+function parseState(raw: string | null): AppState | null {
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(STATE_KEY);
-    if (!raw) return null;
-    const s = JSON.parse(raw) as AppState;
+    const s = JSON.parse(raw) as AppState & { inbox?: unknown };
     if (s?.version !== 1 || !Array.isArray(s.tasks)) return null;
+    // Inbox items now come from connected mailboxes on the server.
+    delete s.inbox;
     s.settings = { ...DEFAULT_SETTINGS, ...s.settings, notify: { ...DEFAULT_SETTINGS.notify, ...s.settings?.notify } };
     return s;
   } catch {
     return null;
   }
-}
-
-function profileFromSession(): Profile {
-  const s = readSession();
-  return { id: SELF_ID, name: s?.name || 'You', email: s?.email || 'you@example.com', title: '' };
 }
 
 function emptyState(): AppState {
@@ -40,7 +36,6 @@ function emptyState(): AppState {
     tasks: [],
     categories: [],
     members: [],
-    inbox: [],
     notifications: [],
     settings: DEFAULT_SETTINGS,
     profile: { id: SELF_ID, name: '', email: '', title: '' },
@@ -50,34 +45,52 @@ function emptyState(): AppState {
 }
 
 export const loadError = signal<string | null>(null);
+export const state = signal<AppState>(emptyState());
 
-function initialState(): AppState {
-  // On the server (prerendering) there is no saved data; the app only renders in the browser.
-  if (typeof localStorage === 'undefined') return emptyState();
-  const raw = localStorage.getItem(STATE_KEY);
-  const loaded = loadState();
+/** Storage key of the signed-in user's data; null until initStore runs. */
+let currentKey: string | null = null;
+
+/**
+ * Load the signed-in user's data. On first sign-in, data saved before accounts existed
+ * is adopted so nothing is lost, then removed so another user on this browser can't inherit it.
+ */
+export function initStore(user: SessionUser) {
+  currentKey = stateKey(user.id);
+  let raw = localStorage.getItem(currentKey);
+  if (!raw) {
+    raw = localStorage.getItem(LEGACY_STATE_KEY);
+    if (raw) localStorage.removeItem(LEGACY_STATE_KEY);
+  }
+  const loaded = parseState(raw);
   if (raw && !loaded) loadError.value = 'Saved data could not be read, so sample data was loaded instead.';
-  const s = loaded ?? makeSeed(profileFromSession());
+  const profile = { id: SELF_ID, name: user.name || user.email, email: user.email, title: '' };
+  const s = loaded ?? makeSeed(profile);
+  s.profile = { ...s.profile, name: profile.name, email: profile.email };
+  const me = s.members.find((m) => m.id === SELF_ID);
+  if (me) {
+    me.name = profile.name;
+    me.email = profile.email;
+  }
   // Empty the trash of anything older than 30 days.
   const cutoff = Date.now() - TRASH_DAYS * DAY;
   s.tasks = s.tasks.filter((t) => t.deletedAt == null || t.deletedAt > cutoff);
-  return s;
+  state.value = s;
 }
-
-export const state = signal<AppState>(initialState());
 
 if (typeof window !== 'undefined') {
   effect(() => {
+    const value = state.value;
+    if (!currentKey) return;
     try {
-      localStorage.setItem(STATE_KEY, JSON.stringify(state.value));
-      localStorage.setItem(THEME_KEY, state.value.settings.theme);
+      localStorage.setItem(currentKey, JSON.stringify(value));
+      localStorage.setItem(THEME_KEY, value.settings.theme);
     } catch {
       toast('Changes could not be saved. Browser storage may be full.', { kind: 'error' });
     }
   });
   window.addEventListener('storage', (e) => {
-    if (e.key === STATE_KEY) {
-      const next = loadState();
+    if (currentKey && e.key === currentKey) {
+      const next = parseState(e.newValue);
       if (next) state.value = next;
     }
   });
@@ -88,7 +101,6 @@ export const liveTasks = computed(() => state.value.tasks.filter(live));
 export const categoriesById = computed(() => new Map(state.value.categories.map((c) => [c.id, c])));
 export const membersById = computed(() => new Map(state.value.members.map((m) => [m.id, m])));
 export const unreadCount = computed(() => state.value.notifications.filter((n) => !n.readAt).length);
-export const inboxCount = computed(() => state.value.inbox.filter((i) => i.status === 'new').length);
 
 /* ---------------- Toasts ---------------- */
 
@@ -501,8 +513,6 @@ export function updateProfile(patch: Partial<Profile>) {
       if (patch.email) me.email = patch.email;
     }
   });
-  const session = readSession();
-  if (session) localStorage.setItem(SESSION_KEY, JSON.stringify({ name: patch.name ?? session.name, email: patch.email ?? session.email }));
 }
 
 export function resetDemoData() {
@@ -516,7 +526,6 @@ export function resetDemoData() {
 export function clearAllTasks() {
   commit('Removed all tasks', (d) => {
     d.tasks = [];
-    d.inbox = [];
     d.notifications = [];
   });
 }

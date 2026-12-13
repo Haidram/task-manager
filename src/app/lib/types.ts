@@ -64,19 +64,6 @@ export interface Member {
   email: string;
 }
 
-export type InboxSource = 'email' | 'github' | 'slack' | 'calendar';
-
-export interface InboxItem {
-  id: string;
-  source: InboxSource;
-  from: string;
-  title: string;
-  body: string;
-  receivedAt: number;
-  status: 'new' | 'converted' | 'archived';
-  taskId: string | null;
-}
-
 export interface AppNotification {
   id: string;
   kind: 'reminder' | 'overdue' | 'unblocked' | 'assigned' | 'system';
@@ -114,7 +101,6 @@ export interface AppState {
   tasks: Task[];
   categories: Category[];
   members: Member[];
-  inbox: InboxItem[];
   notifications: AppNotification[];
   settings: Settings;
   profile: Profile;

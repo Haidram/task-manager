@@ -15,10 +15,16 @@ import Base from '../layouts/Base.astro';
       </a>
       <div class="rounded-lg border border-divider bg-surface p-6 shadow-float sm:p-8">
         <h1 class="text-xl font-semibold tracking-[-0.03em]">Sign in to Task Manager</h1>
-        <p class="mt-1 mb-6 text-sm text-secondary">Demo mode: no password needed. Your data stays in this browser.</p>
-        <Login client:load />
+        <p class="mt-1 mb-6 text-sm text-secondary">Use your team Google or Microsoft account.</p>
+        <Login client:only="preact">
+          <div slot="fallback" class="space-y-3" aria-busy="true">
+            <div class="h-11 animate-shimmer rounded-sm bg-hover"></div>
+            <div class="h-11 animate-shimmer rounded-sm bg-hover"></div>
+            <p class="sr-only" role="status">Loading…</p>
+          </div>
+        </Login>
       </div>
-      <p class="mt-6 text-center text-xs text-mute">Secure accounts and sync arrive with the hosted backend.</p>
+      <p class="mt-6 text-center text-xs text-mute">Access is limited to approved team members.</p>
     </div>
   </main>
 </Base>

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 async function signIn(page) {
-  await page.locator('form[data-ready="true"]').waitFor();
+  await page.locator('[data-ready="true"]').waitFor();
   await page.getByLabel('Name').fill('Ada Lovelace');
   await page.getByLabel('Email').fill('ada@example.com');
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -67,4 +67,26 @@ test('every app page loads without errors', async ({ page }) => {
     await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
   }
   expect(errors).toEqual([]);
+});
+
+test('inbox offers to connect email, and settings shows integration status', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page);
+  await page.goto('/app/inbox');
+  await expect(page.getByRole('heading', { name: 'Connect your email' })).toBeVisible();
+  // No OAuth credentials in the test environment, so providers are reported as not set up.
+  await expect(page.getByText('Gmail isn’t set up on the server yet')).toBeVisible();
+  await page.goto('/app/settings#integrations');
+  await expect(page.getByText('No mailboxes connected yet.')).toBeVisible();
+  await expect(page.getByText('Outlook: not set up on the server')).toBeVisible();
+});
+
+test('signing out ends the session', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Log Out' }).click();
+  await page.waitForURL(/\/login/);
+  await page.goto('/app');
+  await expect(page).toHaveURL(/\/login\?next=/);
 });

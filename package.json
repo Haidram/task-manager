@@ -23,6 +23,7 @@
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@preact/signals": "^2.12.0",
     "@tailwindcss/vite": "^4.3.5",
+    "arctic": "^3.7.0",
     "astro": "^7.5.1",
     "chrono-node": "^2.10.3",
     "preact": "^11.3.0",
