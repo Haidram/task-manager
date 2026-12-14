@@ -1,6 +1,6 @@
 # Task Manager
 
-A task manager built with Astro, Preact, Tailwind CSS 4 and TypeScript, deployable to Cloudflare Workers.
+A task manager built with Astro, Preact, Tailwind CSS 4 and TypeScript, deployable to Cloudflare Workers
 
 **Current status:** anyone can sign in with Google or Microsoft (or you can limit sign-in to an allow
 list), and can connect Gmail and Outlook to bring starred/flagged email into the Inbox. Accounts, sessions, connected
