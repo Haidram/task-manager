@@ -1,0 +1,133 @@
+---
+import Base from '../layouts/Base.astro';
+
+const updated = 'December 13, 2026';
+---
+
+<Base title="Privacy Policy · Task Manager" description="How Task Manager collects, uses and deletes your data, including data from Google and Microsoft.">
+  <header class="border-b border-divider bg-panel">
+    <nav aria-label="Main" class="mx-auto flex h-16 max-w-3xl items-center justify-between px-6">
+      <a href="/" class="flex items-center gap-2 font-semibold tracking-tight">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          <rect width="24" height="24" rx="7" fill="var(--brand)"></rect>
+          <path d="M7 12.5l3 3 7-7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+        Task Manager
+      </a>
+      <a href="/login" class="inline-flex h-8 items-center rounded-sm border border-divider bg-elevated px-2.5 text-sm font-medium hover:bg-hover">Log In</a>
+    </nav>
+  </header>
+
+  <main id="main" class="bg-panel px-6 py-16">
+    <article class="prose-policy mx-auto max-w-3xl">
+      <p class="eyebrow">Legal</p>
+      <h1 class="mt-3 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">Privacy Policy</h1>
+      <p class="mt-2 text-sm text-mute">Last updated {updated}</p>
+
+      <p>
+        This policy explains what Task Manager collects when you use it, why, where it’s kept and how to delete it. We collect only what the app needs to work. We don’t sell your data, show ads or use your data to
+        train AI models.
+      </p>
+
+      <h2>What we collect</h2>
+      <ul>
+        <li><strong>Account details.</strong> When you sign in with Google or Microsoft we receive your name, email address and an account ID from that provider. We use them to create your account and show who you’re signed in as.</li>
+        <li><strong>Sessions.</strong> A cookie keeps you signed in for up to 30 days. We store only a one-way hash of it.</li>
+        <li><strong>Connected mailboxes (optional).</strong> If you connect Gmail or Outlook, we store an encrypted access token so we can read the messages you chose to import.</li>
+        <li><strong>Imported email (optional).</strong> For each starred or flagged message (or messages in the label or folder you pick) from the last 60 days, we store the sender’s name and address, the subject, a short preview of up to 255 characters and a link back to the message. We never store the full message body or attachments.</li>
+        <li><strong>Security logs.</strong> To prevent abuse we keep short-lived counters keyed by IP address or account. They’re deleted within 24 hours.</li>
+      </ul>
+
+      <h2>Your tasks</h2>
+      <p>
+        Tasks, subtasks, categories, notifications and settings are saved to your account on our servers so they sync across your devices. A copy is also kept in your browser so the app opens quickly and works
+        offline. Only you can see your tasks.
+      </p>
+
+      <h2>How we use Google and Microsoft data</h2>
+      <p>
+        Mailbox access is read-only. We read message metadata only to show the messages you chose to import in your Inbox so you can turn them into tasks. We never send, change or delete email, and no person reads your
+        messages.
+      </p>
+      <p>
+        Task Manager’s use and transfer of information received from Google APIs to any other app will adhere to the
+        <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. Specifically, we don’t transfer Google user data to
+        third parties except as needed to run the service, don’t use it for advertising, and don’t use it to develop, improve or train generalized AI or machine-learning models.
+      </p>
+
+      <h2>Where data is kept</h2>
+      <p>
+        The app runs on Cloudflare, which hosts our servers and database. Access tokens are encrypted with AES-256-GCM before they’re stored. All traffic uses HTTPS. Cloudflare processes data on our behalf and doesn’t use it
+        for its own purposes.
+      </p>
+
+      <h2>Sharing</h2>
+      <p>We don’t sell or share your data. We disclose it only if the law requires us to.</p>
+
+      <h2>How long we keep it</h2>
+      <ul>
+        <li>Account data, tasks and settings: until you delete your account. Tasks in Trash are permanently deleted after 30 days.</li>
+        <li>Mailbox access and imported email: until you disconnect the mailbox or delete your account.</li>
+        <li>Expired sessions: removed when they expire or you sign out.</li>
+      </ul>
+
+      <h2>Your choices</h2>
+      <ul>
+        <li><strong>Disconnect a mailbox</strong> in Settings → Integrations. This deletes its stored access and all email imported from it, and revokes Gmail access with Google.</li>
+        <li><strong>Delete your account</strong> in Profile → Delete account. This removes everything above, including your tasks, from our servers straight away.</li>
+        <li>
+          <strong>Revoke access from the provider</strong> at any time: <a href="https://myaccount.google.com/permissions">Google account permissions</a> or
+          <a href="https://account.live.com/consent/Manage">Microsoft app permissions</a>.
+        </li>
+      </ul>
+
+      <h2>Children</h2>
+      <p>Task Manager isn’t intended for children under 13, and we don’t knowingly collect their data.</p>
+
+      <h2>Changes</h2>
+      <p>If we change this policy, we’ll update the date at the top. Significant changes will be announced in the app.</p>
+    </article>
+  </main>
+
+  <footer class="border-t border-divider bg-panel px-6 py-10">
+    <div class="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 text-sm text-secondary">
+      <span>© {new Date().getFullYear()} Task Manager</span>
+      <nav aria-label="Footer" class="flex gap-4">
+        <a href="/" class="hover:text-ink">Home</a>
+        <a href="/login" class="hover:text-ink">Log In</a>
+      </nav>
+    </div>
+  </footer>
+</Base>
+
+<style>
+  .prose-policy :global(p),
+  .prose-policy :global(ul) {
+    margin-top: 1rem;
+    color: var(--color-secondary, inherit);
+    line-height: 1.7;
+    font-size: 0.95rem;
+  }
+  .prose-policy :global(h2) {
+    margin-top: 2.5rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .prose-policy :global(ul) {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+  .prose-policy :global(li + li) {
+    margin-top: 0.5rem;
+  }
+  .prose-policy :global(strong) {
+    color: var(--color-ink, inherit);
+    font-weight: 600;
+  }
+  .prose-policy :global(a) {
+    color: var(--color-accent, var(--brand));
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+</style>

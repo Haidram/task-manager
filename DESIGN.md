@@ -1,498 +1,235 @@
 ---
-version: alpha
-name: Vercel Analysis
-description: An analysis of Vercel's design language — the Geist system, a stark black-on-near-white developer-platform aesthetic where a single ink tone carries every heading, CTA, and border, and the only color the page allows itself is a multi-stop mesh gradient (cyan / blue / violet / magenta / amber) confined to the hero. Geist Sans drives tightly-tracked display type, Geist Mono labels the technical eyebrows, and pill-shaped black buttons mark the marketing CTAs while 6px square buttons handle app and nav chrome.
+version: beta
+name: Task Manager — Dark Green
+description: The design language for Task Manager. A calm, dark-first interface on a near-black green canvas, with one emerald brand colour for primary actions and an emerald accent for links, active states and dates. Large rounded cards with hairline borders, bold tightly-tracked headings in Geist, and priority shown through coloured checkbox rings. Light mode mirrors the same roles on a pale green-white canvas.
 
 colors:
-  primary: "#171717"
-  on-primary: "#ffffff"
-  ink: "#171717"
-  body: "#4d4d4d"
-  mute: "#8f8f8f"
-  faint: "#a1a1a1"
-  hairline: "#ebebeb"
-  hairline-soft: "#f2f2f2"
-  canvas: "#fafafa"
-  canvas-elevated: "#ffffff"
-  link: "#0070f3"
-  link-deep: "#0761d1"
-  link-soft: "#d3e5ff"
-  error: "#ee0000"
-  error-deep: "#c50000"
-  warning: "#f5a623"
-  warning-soft: "#ffefcf"
-  warning-deep: "#ab570a"
-  violet: "#7928ca"
-  violet-soft: "#d8ccf1"
-  cyan: "#50e3c2"
-  cyan-soft: "#aaffec"
-  pink: "#ff0080"
-  magenta: "#eb367f"
-  gradient-develop-start: "#007cf0"
-  gradient-develop-end: "#00dfd8"
-  gradient-preview-start: "#7928ca"
-  gradient-preview-end: "#ff0080"
-  gradient-ship-start: "#ff4d4d"
-  gradient-ship-end: "#f9cb28"
+  # Each role has a light and a dark value. Dark is the default theme.
+  surface:        { light: "#f3f7f5", dark: "#0a1210" }   # page background
+  panel:          { light: "#ffffff", dark: "#0e1815" }   # sidebar, drawers
+  elevated:       { light: "#ffffff", dark: "#122019" }   # cards, inputs, menus, dialogs
+  hover:          { light: "#e9f1ed", dark: "#1a2a23" }   # hover fills, tracks, tags
+  ink:            { light: "#11201a", dark: "#e6f0eb" }   # primary text
+  secondary:      { light: "#4b5f56", dark: "#9db3a9" }   # body and secondary text
+  mute:           { light: "#62766d", dark: "#7b9389" }   # metadata, placeholders
+  divider:        { light: "#dbe7e1", dark: "#20332b" }   # 1px borders
+  ring:           { light: "#0b7a4b", dark: "#4fd69b" }   # focus ring
+  brand:          { light: "#0e8150", dark: "#0f8a57" }   # primary button fill (white text)
+  brand-hover:    { light: "#0b6e44", dark: "#0c784b" }
+  accent:         { light: "#0b7347", dark: "#5ee0a6" }   # links, active nav, dates, medium priority
+  accent-soft:    { light: "#e1f4ea", dark: "#13291f" }   # active nav fill, chips
+  danger:         { light: "#cc2338", dark: "#ff7180" }   # overdue, urgent, destructive
+  danger-soft:    { light: "#ffeced", dark: "#34161b" }
+  warning:        { light: "#a05700", dark: "#ffbb55" }   # high priority, due today, blocked
+  warning-soft:   { light: "#fff2de", dark: "#2f2410" }
+  info:           { light: "#1d68c6", dark: "#74b6ff" }   # in-progress stat
+  info-soft:      { light: "#e7f0fd", dark: "#12233a" }
+  violet:         { light: "#5b45d6", dark: "#b2a6ff" }   # avatar variety only
+  category:       { blue: "#0070f3", violet: "#7928ca", teal: "#0a9e86", pink: "#eb367f", amber: "#f5a623", gray: "#8f8f8f" }
 
 typography:
-  display-xl:
-    fontFamily: Geist, Arial, sans-serif
-    fontSize: 48px
-    fontWeight: 600
-    lineHeight: 48px
-    letterSpacing: -2.4px
-  heading-lg:
-    fontFamily: Geist, Arial, sans-serif
-    fontSize: 32px
-    fontWeight: 600
-    lineHeight: 40px
-    letterSpacing: -1.28px
-  heading-md:
-    fontFamily: Geist, Arial, sans-serif
-    fontSize: 20px
-    fontWeight: 600
-    lineHeight: 28px
-    letterSpacing: -0.4px
-  label-sm:
-    fontFamily: Geist, Arial, sans-serif
-    fontSize: 14px
-    fontWeight: 500
-    lineHeight: 20px
-    letterSpacing: -0.28px
-  mono-eyebrow:
-    fontFamily: Geist Mono, ui-monospace, SFMono-Regular, Menlo, monospace
-    fontSize: 12px
-    fontWeight: 500
-    lineHeight: 16px
-    letterSpacing: 0
-  body-lg:
-    fontFamily: Geist, Arial, sans-serif
-    fontSize: 16px
-    fontWeight: 400
-    lineHeight: 24px
-    letterSpacing: 0
-  body-md:
-    fontFamily: Geist, Arial, sans-serif
-    fontSize: 14px
-    fontWeight: 400
-    lineHeight: 20px
-    letterSpacing: 0
-  body-sm:
-    fontFamily: Geist, Arial, sans-serif
-    fontSize: 12px
-    fontWeight: 400
-    lineHeight: 16px
-    letterSpacing: 0
-  button-lg:
-    fontFamily: Geist, Arial, sans-serif
-    fontSize: 16px
-    fontWeight: 500
-    lineHeight: 20px
-    letterSpacing: 0
-  button-md:
-    fontFamily: Geist, Arial, sans-serif
-    fontSize: 14px
-    fontWeight: 500
-    lineHeight: 20px
-    letterSpacing: 0
-  code:
-    fontFamily: Geist Mono, ui-monospace, SFMono-Regular, Menlo, monospace
-    fontSize: 14px
-    fontWeight: 400
-    lineHeight: 20px
-    letterSpacing: 0
+  family:
+    sans: Geist Variable, Geist, Arial, sans-serif
+    mono: Geist Mono Variable, Geist Mono, ui-monospace, SFMono-Regular, Menlo, monospace
+  greeting:     { size: 36px, weight: 700, lineHeight: 1.15, letterSpacing: -0.035em }
+  page-title:   { size: 30px, weight: 700, lineHeight: 1.2,  letterSpacing: -0.03em }
+  card-title:   { size: 17px, weight: 700, lineHeight: 1.4,  letterSpacing: -0.02em }
+  stat-value:   { size: 26px, weight: 700, lineHeight: 1,    letterSpacing: -0.03em, numeric: tabular }
+  task-title:   { size: 15px, weight: 500, lineHeight: 1.4 }
+  body:         { size: 14px, weight: 400, lineHeight: 20px }
+  meta:         { size: 13px, weight: 500, lineHeight: 18px }
+  eyebrow:      { size: 13px, weight: 500, color: mute }
+  caption:      { size: 12px, weight: 400, lineHeight: 16px }
+  task-id:      { family: mono, size: 11px, color: mute }
 
 rounded:
-  none: 0px
-  sm: 6px
-  md: 12px
-  lg: 16px
-  pill-category: 64px
-  pill: 100px
-  full: 9999px
+  checkbox: 7px
+  sm: 10px        # buttons, inputs, menu items (Tailwind rounded-sm)
+  control: 14px   # search bar, top-bar buttons, task cards
+  md: 16px        # cards (Tailwind rounded-md)
+  lg: 20px        # large cards, stat tiles (Tailwind rounded-lg)
+  full: 9999px    # avatars, badges, landing-page pills
 
 spacing:
-  xxs: 4px
-  xs: 8px
-  sm: 12px
-  md: 16px
-  lg: 24px
-  xl: 32px
-  2xl: 40px
-  3xl: 64px
-  4xl: 96px
-  section: 128px
+  base: 4px
+  scale: [4, 8, 12, 16, 20, 24, 32, 40, 64, 96]
+  card-padding: 20px
+  page-gutter: { mobile: 16px, tablet: 24px, desktop: 40px }
+  section-gap: 24px
 
-components:
-  nav-bar:
-    backgroundColor: "{colors.canvas}"
-    textColor: "{colors.body}"
-    typography: "{typography.body-md}"
-    borderColor: "{colors.hairline}"
-    padding: "{spacing.sm} {spacing.lg}"
-  nav-link:
-    textColor: "{colors.body}"
-    typography: "{typography.body-md}"
-    rounded: "{rounded.full}"
-    padding: "{spacing.xs} {spacing.sm}"
-  button-primary:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.on-primary}"
-    typography: "{typography.button-lg}"
-    rounded: "{rounded.pill}"
-    padding: "0px 14px"
-  button-secondary:
-    backgroundColor: "{colors.canvas-elevated}"
-    textColor: "{colors.ink}"
-    typography: "{typography.button-lg}"
-    rounded: "{rounded.pill}"
-    padding: "0px 14px"
-  button-primary-sm:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.on-primary}"
-    typography: "{typography.button-md}"
-    rounded: "{rounded.sm}"
-    padding: "0px 6px"
-  button-ghost-sm:
-    backgroundColor: "{colors.canvas-elevated}"
-    textColor: "{colors.ink}"
-    borderColor: "{colors.hairline}"
-    typography: "{typography.button-md}"
-    rounded: "{rounded.sm}"
-    padding: "0px 6px"
-  button-category-pill:
-    backgroundColor: "{colors.canvas-elevated}"
-    textColor: "{colors.ink}"
-    typography: "{typography.button-md}"
-    rounded: "{rounded.pill-category}"
-    padding: "0px 16px"
-  button-icon-circular:
-    backgroundColor: "{colors.canvas-elevated}"
-    textColor: "{colors.ink}"
-    borderColor: "{colors.hairline}"
-    typography: "{typography.body-lg}"
-    rounded: "{rounded.full}"
-    padding: "0px"
-  text-input:
-    backgroundColor: "{colors.canvas-elevated}"
-    textColor: "{colors.ink}"
-    borderColor: "{colors.hairline}"
-    typography: "{typography.body-md}"
-    rounded: "{rounded.sm}"
-    padding: "{spacing.xs} {spacing.sm}"
-  feature-card:
-    backgroundColor: "{colors.canvas-elevated}"
-    textColor: "{colors.ink}"
-    borderColor: "{colors.hairline}"
-    typography: "{typography.body-md}"
-    rounded: "{rounded.md}"
-    padding: "{spacing.lg}"
-  feature-card-elevated:
-    backgroundColor: "{colors.canvas-elevated}"
-    textColor: "{colors.ink}"
-    borderColor: "{colors.hairline}"
-    typography: "{typography.body-md}"
-    rounded: "{rounded.md}"
-    padding: "{spacing.lg}"
-  pricing-card:
-    backgroundColor: "{colors.canvas-elevated}"
-    textColor: "{colors.ink}"
-    borderColor: "{colors.hairline}"
-    typography: "{typography.body-md}"
-    rounded: "{rounded.lg}"
-    padding: "{spacing.xl}"
-  code-block:
-    backgroundColor: "{colors.canvas-elevated}"
-    textColor: "{colors.ink}"
-    borderColor: "{colors.hairline}"
-    typography: "{typography.code}"
-    rounded: "{rounded.md}"
-    padding: "{spacing.md}"
-  logo-strip:
-    backgroundColor: "{colors.canvas}"
-    textColor: "{colors.mute}"
-    typography: "{typography.body-md}"
-    padding: "{spacing.xl} {spacing.lg}"
-  hero-band:
-    backgroundColor: "{colors.canvas}"
-    textColor: "{colors.ink}"
-    typography: "{typography.display-xl}"
-    padding: "{spacing.section} {spacing.lg}"
-  cta-band:
-    backgroundColor: "{colors.canvas}"
-    textColor: "{colors.ink}"
-    typography: "{typography.display-xl}"
-    padding: "{spacing.4xl} {spacing.lg}"
-  footer:
-    backgroundColor: "{colors.canvas}"
-    textColor: "{colors.body}"
-    typography: "{typography.body-md}"
-    borderColor: "{colors.hairline}"
-    padding: "{spacing.3xl} {spacing.lg}"
+elevation:
+  flat: 1px divider border, no shadow
+  float: "0 2px 4px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.28)"
 
+motion:
+  duration: 120–200ms for hover and state, 300–500ms for progress bars
+  easing: ease-out; pop-in uses cubic-bezier(0.2, 0.8, 0.2, 1)
+  reduced-motion: all animation and transition durations collapse to ~0
 ---
-
 
 ## Overview
 
-Vercel's Geist system is an exercise in subtraction. The page is a near-white sheet (`{colors.canvas}` — #fafafa) carrying near-black ink (`{colors.ink}` — #171717), and almost nothing else competes. Headings, body copy, primary buttons, and the thin 1px borders that define every card all draw from the same ink-and-grey ladder. The one place color is allowed to exist is the hero, where a soft multi-stop **mesh gradient** — cyan, blue, violet, magenta, amber — blooms behind or beside the headline as the brand's entire decorative system. Everywhere else, restraint.
+Task Manager is a focused, dark-first productivity app. The canvas is a near-black green (`surface` #0a1210) and cards rise one step to `elevated` (#122019), separated by a quiet 1px `divider`. There is one brand colour, emerald, used in two forms:
 
-Typography does the heavy lifting. **Geist Sans** sets the display headline in tightly-tracked weight-600 (the hero h1 runs -2.4px letter-spacing), and **Geist Mono** appears as small uppercase eyebrows labeling sections like a technical spec sheet. Buttons split into two shapes by context: the marketing CTAs are fully rounded black **pills** (`{rounded.pill}` — 100px, "Start Deploying" / "Get a Demo"), while nav and in-app controls use a tight 6px square (`{rounded.sm}`, "Sign Up" / "Log In"). The contrast between the rounded marketing pill and the square app button is itself a deliberate signal of which surface you're on.
+- **Brand** (#0f8a57): the solid fill of primary buttons (Add task, Plan My Day, Save) with white text.
+- **Accent** (#5ee0a6 on dark): text and icons for links, the active nav item, dates and Medium priority, plus the soft `accent-soft` fill behind active items.
 
-Surfaces barely lift. Cards are white (`{colors.canvas-elevated}`) on the #fafafa canvas, separated by a 1px hairline (`{colors.hairline}` — #ebebeb) and, at most, a whisper-soft layered shadow. Feature sections are built from precise grids of these hairline cards, often holding thin node-graph or code-editor illustrations rendered in the same ink-on-white palette. The page reads like documentation that happens to be selling something — engineered, exact, and confident enough to let a single gradient be the only flourish.
+Everything else is neutral. Status colours (danger, warning, info) are reserved for meaning, such as overdue, high priority and in progress, and they always come with an icon or a text label.
 
-**Key Characteristics:**
-- A single near-black ink (`{colors.ink}`) carries headings, body, primary CTAs, and borders on a near-white canvas (`{colors.canvas}`) — near-zero chromatic chrome.
-- The multi-stop mesh gradient (cyan → blue → violet → magenta → amber) is the entire decorative system, confined to the hero.
-- Two button shapes by context: rounded black **pills** (`{rounded.pill}`) for marketing CTAs, tight 6px squares (`{rounded.sm}`) for nav/app controls.
-- Geist Sans for tightly-tracked display type (`{typography.display-xl}` at -2.4px), Geist Mono for uppercase technical eyebrows (`{typography.mono-eyebrow}`).
-- Hairline-bordered white cards (`{colors.hairline}` on `{colors.canvas-elevated}`) in precise grids; depth via 1px border + whisper shadow, never heavy elevation.
-- The classic Vercel gradient trio (develop/preview/ship) survives as a named accent system: `{colors.gradient-develop-start}`→end, preview, ship.
-- Color-block page rhythm: white hero with mesh gradient → logo strip → hairline feature-card grid → code-editor band → template cards → black-text CTA band → grey footer.
+Shapes are generous and soft: rounded cards (16–20px), rounded controls (10–14px) and rounded-square checkboxes. Headings are bold and tightly tracked. Body text stays at neutral spacing.
+
+**Key characteristics**
+- Dark green canvas, with cards one step lighter and 1px hairline borders. Depth comes from the surface step, not shadows.
+- A single emerald brand colour for primary actions, and an emerald accent for links, active states and dates.
+- Priority is shown by the **checkbox ring colour** (red urgent, amber high, green medium, grey low) *and* by a text badge.
+- Stat tiles pair a large bold number with a soft-tinted icon square.
+- Light mode keeps the same roles on a pale green-white canvas. Dark is the default.
 
 ## Colors
 
-> Source pages analyzed: the home page, the AI Gateway page, the customers page, and the pricing page. The ink/canvas/hairline trio recurs on every page; the accent blue (`{colors.link}`) surfaces on pricing, and the mesh-gradient stops live in the hero.
+All colours are CSS custom properties in `src/styles/site-theme.css`, defined with `light-dark()` and exposed to Tailwind through `@theme inline` (for example `bg-elevated`, `text-accent`, `border-divider`). Never hard-code hex values in components. Use the role.
 
-### Brand & Accent
-- **Ink** (`{colors.primary}` / `{colors.ink}` — #171717): the brand's defining near-black. Headings, primary CTA fill, logo, and the darkest text tier. Paired with `{colors.on-primary}` (white).
-- **Vercel Blue** (`{colors.link}` — #0070f3): the link and accent blue — inline links, pricing highlights, focus signals. Darker press tone `{colors.link-deep}` (#0761d1), pale wash `{colors.link-soft}` (#d3e5ff).
-- **Violet** (`{colors.violet}` — #7928ca), **Cyan** (`{colors.cyan}` — #50e3c2), **Pink** (`{colors.pink}` — #ff0080), **Magenta** (`{colors.magenta}` — #eb367f): the chromatic accent family, used sparingly for illustration accents and as mesh-gradient stops, never as chrome fills.
-
-### Surface
-- **Canvas** (`{colors.canvas}` — #fafafa): the default page background — the near-white sheet everything sits on.
-- **Elevated** (`{colors.canvas-elevated}` — #ffffff): pure white for cards, buttons, inputs, and code blocks lifted off the canvas.
-- **Hairline-Soft Surface** (`{colors.hairline-soft}` — #f2f2f2): the faintest grey fill for subtle alternating panels and inset wells.
+### Surfaces
+| Role | Use |
+| --- | --- |
+| `surface` | Page background. |
+| `panel` | Sidebar and mobile drawer. |
+| `elevated` | Cards, inputs, menus, dialogs, Kanban cards. |
+| `hover` | Hover fills, progress tracks, neutral tags, `Kbd`. |
 
 ### Text
-- **Ink** (`{colors.ink}` — #171717): primary headings and high-emphasis text.
-- **Body** (`{colors.body}` — #4d4d4d): standard paragraph and secondary copy, nav links.
-- **Mute** (`{colors.mute}` — #8f8f8f): lower-emphasis captions, logo-strip labels, metadata.
-- **Faint** (`{colors.faint}` — #a1a1a1): the lowest tier — placeholders, disabled labels.
+`ink` → `secondary` → `mute`, from most to least emphasis. `ink` and `secondary` must meet WCAG AA (4.5:1) on `surface` and `panel` in both themes. This is enforced by `tests/unit/theme.test.mjs`.
 
-### Borders
-- **Hairline** (`{colors.hairline}` — #ebebeb): the 1px border on every card, input, and divider — the structural workhorse of the system.
+### Brand and accent
+- `brand` / `brand-hover`: primary button fills only. Always with white text.
+- `accent`: link text, active nav text and icon, date metadata, Medium priority.
+- `accent-soft`: active nav background, selected rows, parse-preview chips, empty-state icon circles.
 
-### Semantic
-- **Error** (`{colors.error}` — #ee0000): validation / destructive, with a deep press tier `{colors.error-deep}` (#c50000).
-- **Warning** (`{colors.warning}` — #f5a623): caution states, with soft `{colors.warning-soft}` and deep `{colors.warning-deep}` tiers.
-- **Success** maps to `{colors.link}` (#0070f3) — the blue doubles as the positive/active signal.
+### Status
+| Role | Meaning |
+| --- | --- |
+| `danger` | Overdue dates, Urgent priority, destructive actions, error toasts. |
+| `warning` | High priority, due today, Blocked tag. |
+| `info` | In-progress stat. |
+| `*-soft` | Matching tinted backgrounds for badges and icon squares. |
 
-### Brand Gradient
-Three named two-stop gradients form the legacy Vercel gradient identity, surviving as illustration and accent washes:
-- **Develop**: `{colors.gradient-develop-start}` (#007cf0) → `{colors.gradient-develop-end}` (#00dfd8) — blue to cyan.
-- **Preview**: `{colors.gradient-preview-start}` (#7928ca) → `{colors.gradient-preview-end}` (#ff0080) — violet to pink.
-- **Ship**: `{colors.gradient-ship-start}` (#ff4d4d) → `{colors.gradient-ship-end}` (#f9cb28) — red to amber.
-These, blended together, form the hero's multi-stop mesh.
+### Category colours
+Six fixed dot colours (blue, violet, teal, pink, amber, gray), shown as small dots beside the category name, never on their own.
 
 ## Typography
 
-### Font Family
-The system runs entirely on **Geist** — Vercel's own type family. **Geist Sans** (with an `Arial` system fallback) sets all UI and prose; **Geist Mono** sets code, inline technical tokens, and the small uppercase section eyebrows. There is no third face. Geist Sans is a clean geometric-humanist sans; substitute **Inter** if Geist is unavailable, and **JetBrains Mono** or **IBM Plex Mono** for Geist Mono.
+**Geist Sans** for all UI, self-hosted via `@fontsource-variable/geist`. **Geist Mono** only for task IDs (`TM-12`) and code. Weights: 700 for page titles, greeting, card titles and stat numbers; 600 for buttons and nav emphasis; 500 for task titles and metadata; 400 for body.
 
-### Hierarchy
-
-| Token                       | Size | Weight | Line Height | Letter Spacing | Use                                   |
-| --------------------------- | ---- | ------ | ----------- | -------------- | ------------------------------------- |
-| `{typography.display-xl}`   | 48px | 600    | 48px        | -2.4px         | Hero headline                         |
-| `{typography.heading-lg}`   | 32px | 600    | 40px        | -1.28px        | Major section headings                |
-| `{typography.heading-md}`   | 20px | 600    | 28px        | -0.4px         | Sub-section / card headings           |
-| `{typography.label-sm}`     | 14px | 500    | 20px        | -0.28px        | Strong labels, nav emphasis           |
-| `{typography.mono-eyebrow}` | 12px | 500    | 16px        | 0              | Uppercase Geist Mono section eyebrows |
-| `{typography.body-lg}`      | 16px | 400    | 24px        | 0              | Lead paragraphs, large body           |
-| `{typography.body-md}`      | 14px | 400    | 20px        | 0              | Default body, nav links, table cells  |
-| `{typography.body-sm}`      | 12px | 400    | 16px        | 0              | Captions, footnotes, metadata         |
-| `{typography.button-lg}`    | 16px | 500    | 20px        | 0              | Marketing pill button labels          |
-| `{typography.button-md}`    | 14px | 500    | 20px        | 0              | Nav / app button labels               |
-| `{typography.code}`         | 14px | 400    | 20px        | 0              | Code blocks, inline code (Geist Mono) |
-
-### Principles
-- Display type is defined by tight negative tracking — the larger the heading, the tighter (-2.4px at hero scale, -1.28px at section scale). Body type sits at neutral spacing.
-- Weight is binary: 600 for headings and 500 for buttons/labels; everything else is 400. There is no light or black weight, and no italic.
-- Geist Mono is reserved for two roles only — code, and the small uppercase eyebrow labels that introduce sections like spec-sheet headers.
-
-### Note on Font Substitutes
-Geist Sans and Geist Mono are freely available (open-source, via Vercel / Google Fonts). If unavailable, **Inter** (sans) and **JetBrains Mono** (mono) are the closest open substitutes; keep heading weight at 600 and preserve the negative display tracking.
+- Large headings use negative tracking: -0.035em for the greeting, -0.03em for page titles, -0.02em for card titles.
+- Numbers in stats, counts, dates and tables use `tabular-nums`.
+- Headings use `text-wrap: balance`. Long titles truncate with an ellipsis.
+- Copy uses curly quotes and `…`, and button labels are Title Case (for example "Move All to Today", "Save Changes").
 
 ## Layout
 
-### Spacing System
-- **Base unit**: 4px. The scale steps 4 → 8 → 12 → 16 → 24 → 32 → 40 → 64 → 96 → 128px.
-- **Tokens**: `{spacing.xxs}` 4px · `{spacing.xs}` 8px · `{spacing.sm}` 12px · `{spacing.md}` 16px · `{spacing.lg}` 24px · `{spacing.xl}` 32px · `{spacing.2xl}` 40px · `{spacing.3xl}` 64px · `{spacing.4xl}` 96px · `{spacing.section}` 128px.
-- **Card interiors** sit at `{spacing.lg}`–`{spacing.xl}` (24–32px); **section bands** run `{spacing.4xl}`–`{spacing.section}` (96–128px) of vertical rhythm.
-- **Button padding** is horizontal-only — marketing pills run `0px 14px`, nav buttons `0px 6px` — with height set by line-height rather than vertical padding.
+### App shell
+- **Sidebar** (272px, collapsible to 76px with `[`): logo at the top, then the main nav (Home, Inbox, Calendar, Tasks, Insights) with count badges, then Categories with coloured dots and open-task counts. Trash, Settings and Collapse sit at the bottom. On screens below `lg` it becomes a labelled drawer behind a menu button.
+- **Top bar** (80px, sticky, translucent `surface` with backdrop blur): a wide search button that opens the command palette (`Ctrl/⌘ K`), then the **Add task** brand button, the notifications bell and the round account avatar button.
+- **Content**: max width 1320px, 40px side gutters on desktop, 24px gaps between cards.
 
-### Grid & Container
-- Centered max-width container (~1200px) with comfortable gutters; the hero and CTA bands center their content.
-- Feature sections use 2-up, 3-up, and 4-up hairline-card grids that collapse toward 1-up on narrow widths.
-- The pricing page uses a multi-column tier grid; the customers page a logo / case-study grid.
+### Pages
+The page structure is defined by the product requirements and must not change because of a style update:
+- **Home**: greeting and date, Plan My Day, inline quick add, four stat tiles (Due today, Overdue, In progress, Done this week), Today's plan, Upcoming deadlines, Overdue, Momentum.
+- **Inbox**: source filters, item list with a detail pane, Convert to Task and Archive actions.
+- **Calendar**: Day, Week and Month views with drag-and-drop, plus an Unscheduled panel.
+- **Tasks**: List (with priority, due, category and assignee columns) and Kanban (To Do, In Progress, Done), with filters, sorting and bulk actions.
+- **Insights**, **Settings**, **Profile**, **Trash**.
 
-### Whitespace Philosophy
-Whitespace is structural. The near-white canvas and generous section padding do the separating work; cards are grouped by thin hairlines rather than heavy backgrounds. The page breathes — large vertical gaps between bands, tight internal rhythm inside cards.
+### Responsive
+| Breakpoint | Behaviour |
+| --- | --- |
+| < 640px | Single column; filters two per row; Kanban columns scroll horizontally with snap; month calendar shows dots instead of chips. |
+| 640–1023px | Two-column grids; sidebar becomes a drawer. |
+| ≥ 1024px | Full sidebar; multi-column dashboard. |
 
-### Responsive Strategy
-
-#### Breakpoints
-| Name    | Width   | Key Changes                                                                              |
-| ------- | ------- | ---------------------------------------------------------------------------------------- |
-| Mobile  | ≤ 640px | Single-column stacks; nav → menu trigger; hero type scales down; pill CTAs go full-width |
-| Tablet  | 768px   | 2-up card grids; condensed nav                                                           |
-| Laptop  | 1024px  | 3–4-up grids; full nav row                                                               |
-| Desktop | 1200px+ | Centered max-width container, full multi-column grids                                    |
-
-#### Touch Targets
-Marketing pill CTAs (`{components.button-primary}`) and nav buttons clear the 44px WCAG-AAA target via line-height-driven height. Circular icon buttons (`{components.button-icon-circular}`) keep adequate hit area.
-
-#### Collapsing Strategy
-The nav row collapses behind a menu trigger; multi-column hairline-card grids reflow to a single column; code-editor and node-graph illustrations scale or scroll rather than shrink illegibly; the pricing tier grid stacks vertically.
-
-#### Image Behavior
-The hero mesh gradient is a CSS/SVG composition that scales fluidly. Feature illustrations (node graphs, code editors) are vector/HTML, ink-on-white, scaling crisply. Customer logos sit in a greyscale strip. No heavy raster photography.
+Task rows use **container queries** (`@3xl`). They show columns when the row is wide and a compact stacked layout when it is narrow, such as inside dashboard cards.
 
 ## Elevation & Depth
 
-| Level        | Treatment                                                                                  | Use                                                 |
-| ------------ | ------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| 0 — Flat     | 1px hairline (`{colors.hairline}`), no shadow                                              | Default feature cards, inputs, dividers, the canvas |
-| 1 — Whisper  | Border + `0px 1px 1px rgba(0,0,0,0.04)` micro-shadow                                       | Lightly-raised cards                                |
-| 2 — Floating | Layered soft shadow (`0px 2px 2px` + `0px 8px 16px -4px` low-alpha black) + inset hairline | Menus, modals, tooltips                             |
+| Level | Treatment | Use |
+| --- | --- | --- |
+| Flat | `elevated` fill + 1px `divider` | Cards, stat tiles, inputs, task rows. |
+| Float | `--shadow-float` | Menus, popovers, dialogs, toasts, hovered Kanban cards. |
 
-Depth is deliberately minimal. The system prefers a crisp 1px hairline plus the near-white-on-white surface step to a shadow; when a surface floats, it uses a finely-layered, very-low-alpha shadow stack rather than a single heavy drop.
-
-### Decorative Depth
-The hero **mesh gradient** is the only atmospheric element — a soft multi-stop bloom of the brand accent colors against the white canvas. Feature illustrations (ink node-graphs, code editors) add a sense of product depth without color. No glows, no heavy gradients elsewhere.
+On hover, cards may tint their border with `accent/40–50%`. Don't stack shadows or use glows.
 
 ## Shapes
 
-### Border Radius Scale
-
-| Token                     | Value  | Use                                             |
-| ------------------------- | ------ | ----------------------------------------------- |
-| `{rounded.none}`          | 0px    | Full-bleed bands, dividers                      |
-| `{rounded.sm}`            | 6px    | Nav / app buttons, inputs                       |
-| `{rounded.md}`            | 12px   | Feature cards, code blocks                      |
-| `{rounded.lg}`            | 16px   | Pricing cards, larger panels                    |
-| `{rounded.pill-category}` | 64px   | Category-tab pills (AI Apps / Web Apps)         |
-| `{rounded.pill}`          | 100px  | Marketing CTA pills                             |
-| `{rounded.full}`          | 9999px | Circular icon buttons, avatars, nav ghost links |
-
-The radius language is bimodal: tight 6px squares for functional chrome, full pills for marketing CTAs and category tabs, with 12–16px on content cards in between.
-
-### Geometry
-Cards are rectangles at 12–16px radius; marketing buttons and category tabs are full pills; icon buttons and avatars are circular. Illustrations are line-weight vector graphics in ink on white.
+| Token | Value | Use |
+| --- | --- | --- |
+| checkbox | 7px | Task completion checkboxes (22px square, 2px ring). |
+| `rounded-sm` | 10px | Buttons, inputs, selects, menu items, segmented controls. |
+| control | 14px | Search bar, top-bar buttons, Kanban cards. |
+| `rounded-md` | 16px | Cards. |
+| `rounded-lg` | 20px | Stat tiles, large cards. |
+| `rounded-full` | 9999px | Avatars, count badges, landing-page CTA pills. |
 
 ## Components
 
-> No hover states are documented. Each spec covers Default and (where extracted) pressed/active states. Variants live as separate `components:` entries.
-
-### Navigation
-
-**`nav-bar`** — top navigation
-- Background `{colors.canvas}`, bottom hairline `{colors.hairline}`, text `{colors.body}`, type `{typography.body-md}`, padding `{spacing.sm} {spacing.lg}`. Holds the black wordmark, ghost nav links, and the Sign Up / Log In buttons at right.
-
-**`nav-link`** — individual nav item
-- Body-grey text `{colors.body}`, type `{typography.body-md}`, fully rounded hit area `{rounded.full}`, padding `{spacing.xs} {spacing.sm}`. Transparent until interacted.
-
 ### Buttons
+- **Primary**: `bg-brand text-white`, `hover:bg-brand-hover`. Height 40px (32px small). One primary action per area.
+- **Secondary**: `bg-elevated` with a `divider` border and `ink` text; hover fills with `hover`.
+- **Ghost**: transparent with `secondary` text; hover fills with `hover` and switches to `ink`.
+- **Danger**: `bg-danger text-white`, only inside confirmations or for clearly destructive actions.
+- **Icon button**: 40×40 (32 small), always with an `aria-label`.
 
-**`button-primary`** — the black marketing pill ("Start Deploying", "Deploy")
-- Background `{colors.primary}`, text `{colors.on-primary}`, type `{typography.button-lg}`, fully rounded `{rounded.pill}` (100px), padding `0px 14px`.
+### Task checkbox
+A rounded square (7px radius, 22px) with a 2px ring in the priority colour: `danger` for Urgent, `warning` for High, `accent` for Medium, `mute` for Low. The ring is dashed for perpetual or blocked tasks. When done, it's filled with `brand` and shows a white check. It's exposed as `role="checkbox"` with a descriptive label.
 
-**`button-secondary`** — the white marketing pill ("Get a Demo")
-- Background `{colors.canvas-elevated}`, text `{colors.ink}`, type `{typography.button-lg}`, rounded `{rounded.pill}`, padding `0px 14px`. Same pill shape as primary, inverted fill.
+### Task row (list)
+Checkbox, title (15px/500) with the mono ID and flags (subtasks, repeat, perpetual, blocked) beneath it, then the Priority badge, Due, Category and Assignee columns and an actions menu. Due dates use `accent`, or `warning` for today and `danger` with an alert icon when overdue. Title, priority, due date, category and assignee are always visible.
 
-**`button-primary-sm`** — the compact black nav CTA ("Sign Up")
-- Background `{colors.primary}`, text `{colors.on-primary}`, type `{typography.button-md}`, tight square `{rounded.sm}` (6px), padding `0px 6px`.
+### Kanban card
+An `elevated` card (14px radius) with checkbox, title, actions menu, a subtask progress bar (`brand` on `hover`), priority and due, then category and assignee separated by a divider. Each column shows a heading, a count, an empty drop area, and a keyboard "Move to" action in the card menu.
 
-**`button-ghost-sm`** — the white nav/app button ("Log In", "Ask AI")
-- Background `{colors.canvas-elevated}`, text `{colors.ink}`, 1px hairline `{colors.hairline}`, type `{typography.button-md}`, rounded `{rounded.sm}`, padding `0px 6px`.
+### Badges
+- **Priority**: soft tinted background, flag icon and text label (Urgent, High, Medium, Low).
+- **Count**: round `hover` pill with `secondary` text and tabular numbers.
 
-**`button-category-pill`** — the category-tab pill ("AI Apps", "Web Apps", "Ecommerce")
-- Background `{colors.canvas-elevated}`, text `{colors.ink}`, type `{typography.button-md}`, rounded `{rounded.pill-category}` (64px), padding `0px 16px`.
+### Stat tile
+An `elevated` tile (20px radius) with a 44px soft-tinted icon square (`*-soft` background, matching text colour), a 26px bold number and a `secondary` label. The whole tile links to the filtered task list.
 
-**`button-icon-circular`** — circular icon / carousel control
-- Background `{colors.canvas-elevated}`, text `{colors.ink}`, 1px hairline `{colors.hairline}`, type `{typography.body-lg}`, rounded `{rounded.full}`, no padding.
+### Cards
+`elevated` fill, 1px `divider` border, 16px radius. The header has an optional `eyebrow`, a 17px bold title and an optional action link in `accent` (600 weight), separated from the body by a divider.
 
-### Inputs & Forms
+### Inputs
+40px tall, 10px radius, `elevated` fill, `divider` border. On focus the border turns `ring` with a 3px soft ring. Invalid fields get a `danger` border, and the message appears inline below. Placeholders end with "…".
 
-**`text-input`** — default form field
-- Background `{colors.canvas-elevated}`, ink text `{colors.ink}`, 1px hairline `{colors.hairline}`, type `{typography.body-md}`, rounded `{rounded.sm}`, padding `{spacing.xs} {spacing.sm}`.
+### Navigation item
+44px tall, 12px radius, 15px text. The active item shows `accent-soft` background, `accent` text and `aria-current="page"`. Others are `secondary`, filling with `hover` on hover.
 
-### Cards & Containers
+### Dialogs, menus, toasts
+- **Dialogs** use native `<dialog>` (focus trap, Escape), return focus to the opener, and confirm unsaved changes before closing.
+- **Menus** are anchored to their trigger, support arrow keys and close on Escape or an outside click.
+- **Toasts** are announced in a polite live region and offer Undo where possible. Error toasts stay until dismissed.
 
-**`feature-card`** — flat hairline content card
-- Background `{colors.canvas-elevated}`, 1px hairline `{colors.hairline}`, ink text `{colors.ink}`, type `{typography.body-md}`, rounded `{rounded.md}`, padding `{spacing.lg}`. The workhorse grid tile, often holding a node-graph or code illustration.
-
-**`feature-card-elevated`** — lifted card variant
-- Same chrome as `feature-card` with the Level-2 floating shadow for menus / featured tiles.
-
-**`pricing-card`** — pricing tier card
-- Background `{colors.canvas-elevated}`, 1px hairline `{colors.hairline}`, ink text `{colors.ink}`, type `{typography.body-md}`, rounded `{rounded.lg}`, padding `{spacing.xl}`.
-
-**`code-block`** — code / terminal surface
-- Background `{colors.canvas-elevated}`, ink text `{colors.ink}`, 1px hairline `{colors.hairline}`, monospace `{typography.code}`, rounded `{rounded.md}`, padding `{spacing.md}`. Syntax rendered in the ink-and-accent palette.
-
-### Bands
-
-**`logo-strip`** — customer logo band
-- Background `{colors.canvas}`, mute text `{colors.mute}`, type `{typography.body-md}`, padding `{spacing.xl} {spacing.lg}`. A greyscale row of customer wordmarks.
-
-**`hero-band`** — full-width hero section
-- Background `{colors.canvas}` with the mesh gradient, ink text `{colors.ink}`, display type `{typography.display-xl}`, padding `{spacing.section} {spacing.lg}`.
-
-**`cta-band`** — end-of-page call-to-action band ("Start Deploying")
-- Background `{colors.canvas}`, ink text `{colors.ink}`, display type `{typography.display-xl}`, padding `{spacing.4xl} {spacing.lg}`, with a `{components.button-primary}` pill.
-
-### Footer
-
-**`footer`** — site footer
-- Background `{colors.canvas}`, top hairline `{colors.hairline}`, body-grey text `{colors.body}`, type `{typography.body-md}`, padding `{spacing.3xl} {spacing.lg}`. Multi-column link groups under the wordmark.
+### Empty, loading and error states
+- **Empty states**: an icon in an `accent-soft` circle, a title, one sentence, and an optional action.
+- **Loading**: skeletons match the final layout and stop animating under reduced motion.
+- **Errors**: an error boundary offers Reload, and error toasts say what to do next.
 
 ## Do's and Don'ts
 
 ### Do
-- Keep the canvas near-white (`{colors.canvas}`) and let near-black ink (`{colors.ink}`) carry headings, CTAs, and borders — the system is a black-and-white duet.
-- Confine color to the hero mesh gradient and small illustration accents; reserve `{colors.link}` for links and focus.
-- Use the two button shapes by context: black pill (`{components.button-primary}`) for marketing CTAs, 6px square (`{components.button-primary-sm}`) for nav/app.
-- Define cards and inputs with a 1px hairline (`{colors.hairline}`) before any shadow — flat is the default.
-- Set display headings in Geist Sans 600 with tight negative tracking; label sections with uppercase Geist Mono eyebrows (`{typography.mono-eyebrow}`).
-- Step the grey text ladder deliberately: `{colors.ink}` → `{colors.body}` → `{colors.mute}` → `{colors.faint}`.
+- Use the colour roles (`bg-elevated`, `text-accent`…), never raw hex values in components.
+- Keep one brand-filled primary button per area. Use secondary or ghost for the rest.
+- Pair every status colour with an icon or text label.
+- Keep the page layouts and navigation defined by the product requirements when restyling.
+- Give every interactive element a visible focus ring and an accessible name.
+- Respect `prefers-reduced-motion`.
 
 ### Don't
-- Don't fill large surfaces with the accent colors — violet/cyan/pink/blue live in the gradient and illustrations, not as chrome.
-- Don't mix the button shapes within one context — marketing CTAs stay pills, app/nav controls stay 6px squares.
-- Don't pile on shadows — depth is a 1px hairline plus, at most, a finely-layered low-alpha shadow stack.
-- Don't set body copy in pure black (`#000000`) — the brand's ink is #171717 and body steps to `{colors.body}`.
-- Don't add a second decorative system — the mesh gradient is the only flourish; everything else is ink on white.
-- Don't loosen the display tracking — large Geist headings carry tight negative letter-spacing by design.
+- Don't fill large areas with the brand colour. It's for primary buttons and small highlights.
+- Don't use pure black or pure white text on dark surfaces. Use `ink`.
+- Don't add pages, nav items or features to match a visual reference. A reference changes style, not structure.
+- Don't stack shadows or add glows. Depth is the surface step plus a hairline.
+- Don't use colour alone to convey priority, status or category.
 
-<!-- new-site:app-v2 -->
-## Application screens
+## Public pages
 
-Use the Vercel direction above for public pages. For signed-in views, use the
-following conventions when the component is present. They do not require
-adding screens or features to the product.
-
-| Role | Light | Dark |
-| --- | --- | --- |
-| Background | #ffffff | #0a0a0a |
-| Panel | #fafafa | #171717 |
-| Text | #171717 | #ededed |
-| Secondary text | #525252 | #a3a3a3 |
-| Divider | #e5e5e5 | #333333 |
-| Focus ring | #005fcc | #70b7ff |
-
-Use system color preference by default. An explicit theme on the root element
-overrides it. Use 6px corners for app buttons (rounded-sm with this project's
-theme). Reserve pill buttons for the public landing page. Keep labels visible,
-give interactive controls a clear focus ring and respect reduced motion.
-
-- Sidebar. Show the active route with a background and a text label. Collapse to a labelled drawer on small screens.
-- Table row. Align numeric columns to the right. Keep row actions reachable by keyboard and provide an empty state.
-- Kanban column. Include a heading, count and empty drop area. Provide a keyboard-accessible move action.
-- Dialog. Give it a title, trap focus, support Escape and return focus to the opener.
-- Toast. Announce updates in a live region. Keep errors visible until dismissed.
-- Popover. Anchor it to its trigger and close on Escape or outside click.
-- Badge. Pair the status color with readable text.
-- Skeleton. Match the final content dimensions and disable animation for reduced motion.
+The landing, sign-in and 404 pages share the same tokens. The landing hero adds a soft emerald and teal mesh gradient behind the headline, and its calls to action are full pills (`rounded-full`) in `brand`. Inside the app, buttons use the 10–14px radii.

@@ -1,0 +1,52 @@
+import { signal } from '@preact/signals';
+import type { Task } from './types';
+
+export type EditorState = { mode: 'edit'; id: string } | { mode: 'new'; draft: Partial<Task>; inboxId?: string } | null;
+
+export const editor = signal<EditorState>(null);
+export const paletteOpen = signal(false);
+export const quickAddOpen = signal(false);
+export const quickAddSeed = signal('');
+export const shortcutsOpen = signal(false);
+export const planOpen = signal(false);
+export const mobileNavOpen = signal(false);
+
+export function openTask(id: string) {
+  editor.value = { mode: 'edit', id };
+  const url = new URL(window.location.href);
+  url.searchParams.set('task', id);
+  history.replaceState(null, '', url);
+}
+
+export function newTask(draft: Partial<Task> = {}, inboxId?: string) {
+  editor.value = { mode: 'new', draft, inboxId };
+}
+
+export function closeEditor() {
+  editor.value = null;
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('task')) {
+    url.searchParams.delete('task');
+    history.replaceState(null, '', url);
+  }
+}
+
+export function openQuickAdd(seed = '') {
+  quickAddSeed.value = seed;
+  quickAddOpen.value = true;
+}
+
+/** Read and write URL query params so views can be deep-linked. */
+export function getParam(key: string, fallback = ''): string {
+  if (typeof window === 'undefined') return fallback;
+  return new URL(window.location.href).searchParams.get(key) ?? fallback;
+}
+
+export function setParams(params: Record<string, string | null>) {
+  const url = new URL(window.location.href);
+  for (const [k, v] of Object.entries(params)) {
+    if (v == null || v === '') url.searchParams.delete(k);
+    else url.searchParams.set(k, v);
+  }
+  history.replaceState(null, '', url);
+}

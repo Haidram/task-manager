@@ -1,0 +1,63 @@
+import type { APIRoute } from 'astro';
+import { requireUser } from '../../../server/auth';
+import { decrypt } from '../../../server/crypto';
+import { db } from '../../../server/db';
+import { error, json, readJson, sameOrigin } from '../../../server/http';
+import { LIMITS, rateLimit, tooManyRequests } from '../../../server/ratelimit';
+import { type AccountRow, publicAccount, syncAccount } from '../../../server/mail';
+
+export const prerender = false;
+
+async function load(userId: string, id: string | undefined) {
+  if (!id) return null;
+  const d = await db();
+  return d.prepare('SELECT * FROM mail_accounts WHERE id = ? AND user_id = ?').bind(id, userId).first<AccountRow>();
+}
+
+/** Change which messages are imported: starred/flagged, or a label/folder by name. */
+export const PATCH: APIRoute = async (ctx) => {
+  if (!sameOrigin(ctx)) return error(403, 'Cross-site request blocked.');
+  const user = await requireUser(ctx);
+  if (user instanceof Response) return user;
+  const wait = await rateLimit(`sync:${user.id}`, LIMITS.sync.limit, LIMITS.sync.windowMs);
+  if (wait) return tooManyRequests(wait);
+  const account = await load(user.id, ctx.params.id);
+  if (!account) return error(404, 'Mailbox not found.');
+  const body = await readJson<{ filterMode?: string; filterValue?: string }>(ctx);
+  const mode = body?.filterMode === 'label' ? 'label' : 'starred';
+  const value = (body?.filterValue ?? '').trim().slice(0, 100);
+  if (mode === 'label' && !value) return error(400, account.provider === 'google' ? 'Enter a Gmail label name.' : 'Enter an Outlook folder name.');
+  const d = await db();
+  await d.prepare('UPDATE mail_accounts SET filter_mode = ?, filter_value = ? WHERE id = ?').bind(mode, mode === 'label' ? value : '', account.id).run();
+  const updated = { ...account, filter_mode: mode, filter_value: mode === 'label' ? value : '' } as AccountRow;
+  const result = await syncAccount(updated, ctx.url.origin);
+  const fresh = (await load(user.id, account.id)) ?? updated;
+  return json({ account: publicAccount(fresh), ...result });
+};
+
+/** Disconnect: revoke access where supported, then delete the tokens and imported items. */
+export const DELETE: APIRoute = async (ctx) => {
+  if (!sameOrigin(ctx)) return error(403, 'Cross-site request blocked.');
+  const user = await requireUser(ctx);
+  if (user instanceof Response) return user;
+  const account = await load(user.id, ctx.params.id);
+  if (!account) return error(404, 'Mailbox not found.');
+  if (account.provider === 'google' && account.refresh_token) {
+    try {
+      const token = await decrypt(account.refresh_token);
+      await fetch('https://oauth2.googleapis.com/revoke', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token }),
+      });
+    } catch {
+      /* Revocation is best effort; the stored tokens are deleted either way. */
+    }
+  }
+  const d = await db();
+  await d.batch([
+    d.prepare('DELETE FROM inbox_items WHERE account_id = ? AND user_id = ?').bind(account.id, user.id),
+    d.prepare('DELETE FROM mail_accounts WHERE id = ? AND user_id = ?').bind(account.id, user.id),
+  ]);
+  return json({ ok: true });
+};
