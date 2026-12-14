@@ -22,7 +22,7 @@ import {
 import { toast } from '../lib/store';
 import { newTask, openTask } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
-import { Button, buttonClass, EmptyState, PageHeader, Segmented, Skeleton } from '../ui/primitives';
+import { Button, buttonClass, EmptyState, MenuItem, MenuLabel, PageHeader, Popover, Segmented, Skeleton } from '../ui/primitives';
 
 export function Inbox() {
   const [tab, setTab] = useState<ItemStatus>('new');
@@ -115,6 +115,7 @@ export function Inbox() {
               <Button size="sm" icon="refresh" disabled={syncing.value} onClick={() => syncInbox({ force: true, status: tab })}>
                 {syncing.value ? 'Syncing…' : 'Sync Now'}
               </Button>
+              <AddInboxMenu />
               <a href="/app/settings#integrations" class={buttonClass('ghost', 'sm')}>
                 <Icon name="settings" size={14} />
                 Manage
@@ -253,6 +254,43 @@ function Detail({ item, onConvert }: { item: InboxItem; onConvert: (i: InboxItem
         )}
       </div>
     </>
+  );
+}
+
+/** Toolbar menu for connecting another mailbox (a second Gmail, or Outlook) without leaving the Inbox. */
+function AddInboxMenu() {
+  const av = available.value;
+  const providers = (['google', 'microsoft'] as const).filter((p) => av[p]);
+  if (providers.length === 0) return null;
+  const connected = new Set(accounts.value.map((a) => a.provider));
+  return (
+    <Popover
+      label="Add an inbox"
+      width={240}
+      trigger={(p) => (
+        <Button size="sm" variant="primary" icon="plus" {...p}>
+          Add Inbox
+        </Button>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuLabel>Connect a mailbox</MenuLabel>
+          {providers.map((p) => (
+            <MenuItem
+              key={p}
+              icon="mail"
+              onSelect={() => {
+                close();
+                window.location.assign(connectUrl(p));
+              }}
+            >
+              {connected.has(p) ? `Another ${PROVIDER_LABEL[p]} account` : PROVIDER_LABEL[p]}
+            </MenuItem>
+          ))}
+        </>
+      )}
+    </Popover>
   );
 }
 
