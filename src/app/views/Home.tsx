@@ -1,12 +1,11 @@
 import { useState } from 'preact/hooks';
 import { ParsePreview, parsedToDraft } from '../components/QuickAdd';
 import { TaskRow } from '../components/TaskItems';
-import { useAnalytics } from '../lib/analytics';
 import { DAY, addDays, dateKey, formatDateLong, formatDuration, formatWeekday, relativeDay, startOfDay } from '../lib/dates';
 import { parseQuickAdd } from '../lib/nlp';
 import { change } from '../lib/periods';
 import { createTask, liveTasks, rescheduleTo, state } from '../lib/store';
-import { deadline, isDone, sortTasks, todayOverview } from '../lib/tasks';
+import { deadline, isDone, localMomentum, sortTasks, todayOverview } from '../lib/tasks';
 import { planOpen } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
 import { Button, Card, CardHeader, EmptyState } from '../ui/primitives';
@@ -36,7 +35,8 @@ export function Home() {
     }),
     'due',
   ).slice(0, 12);
-  const week = useAnalytics(7).data;
+  // From the synced local copy: no request on Home.
+  const week = localMomentum(tasks, now);
   const firstName = s.profile.name.split(' ')[0];
 
   // Group upcoming by day.
@@ -141,7 +141,7 @@ export function Home() {
         </div>
 
         <div class="space-y-6">
-          <DailyProgress today={today} streak={week?.streak.current ?? null} />
+          <DailyProgress today={today} streak={week.streak} />
           <Workload today={today} />
 
           <Card class="overflow-hidden">
@@ -346,29 +346,20 @@ function Workload({ today }: { today: Overview }) {
   );
 }
 
-function Momentum({ data }: { data: ReturnType<typeof useAnalytics>['data'] }) {
-  if (!data) {
-    return (
-      <div class="px-5 py-5" aria-busy="true">
-        <div class="h-24 animate-pulse rounded-md bg-hover motion-reduce:animate-none" />
-        <p class="mt-4 text-sm text-mute">Loading your week…</p>
-      </div>
-    );
-  }
-  const days = data.series.slice(-7);
-  const max = Math.max(1, ...days.map((d) => d.completed));
-  const delta = change(data.current.completed, data.previous.completed);
+function Momentum({ data }: { data: ReturnType<typeof localMomentum> }) {
+  const max = Math.max(1, ...data.days.map((d) => d.completed));
+  const delta = change(data.current, data.previous);
   return (
     <div class="px-5 py-5">
-      <div class="flex h-24 items-end gap-2" role="img" aria-label={`Tasks completed per day over the last 7 days: ${days.map((d) => d.completed).join(', ')}.`}>
-        {days.map((d, i) => (
-          <div key={d.day} class="flex flex-1 flex-col items-center gap-1">
-            <div class={`w-full rounded-[7px] ${i === days.length - 1 ? 'bg-brand' : 'bg-accent-soft'}`} style={{ height: `${Math.max(6, (d.completed / max) * 80)}px` }} />
+      <div class="flex h-24 items-end gap-2" role="img" aria-label={`Tasks completed per day over the last 7 days: ${data.days.map((d) => d.completed).join(', ')}.`}>
+        {data.days.map((d, i) => (
+          <div key={d.key} class="flex flex-1 flex-col items-center gap-1">
+            <div class={`w-full rounded-[7px] ${i === data.days.length - 1 ? 'bg-brand' : 'bg-accent-soft'}`} style={{ height: `${Math.max(6, (d.completed / max) * 80)}px` }} />
           </div>
         ))}
       </div>
       <p class="mt-4 text-sm text-secondary">
-        <span class="font-bold text-ink tabular-nums">{data.current.completed}</span> tasks completed
+        <span class="font-bold text-ink tabular-nums">{data.current}</span> tasks completed
         {delta != null && delta !== 0 && (
           <span class={delta > 0 ? 'text-accent' : 'text-danger'}>
             {' '}
@@ -377,10 +368,10 @@ function Momentum({ data }: { data: ReturnType<typeof useAnalytics>['data'] }) {
           </span>
         )}
         .
-        {data.current.onTimeRate != null && (
+        {data.onTimeRate != null && (
           <>
             {' '}
-            <span class="font-bold text-ink tabular-nums">{Math.round(data.current.onTimeRate * 100)}%</span> on time.
+            <span class="font-bold text-ink tabular-nums">{Math.round(data.onTimeRate * 100)}%</span> on time.
           </>
         )}
       </p>

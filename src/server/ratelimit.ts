@@ -54,3 +54,24 @@ export const LIMITS = {
   /** Inbox item updates and other writes, per user. */
   write: { limit: 120, windowMs: 60 * 1000 },
 } as const;
+
+/**
+ * Rate limit for frequent, cheap requests (task saves). Counts in this isolate's memory first and only asks D1 (one
+ * row write per request) once the caller has used a tenth of the limit here within the window, so normal use costs
+ * no D1 writes. A client spread over many isolates gets up to a tenth of the limit per isolate before the shared
+ * counter applies, which is fine for a limit meant to stop runaway clients rather than to meter.
+ */
+const local = new Map<string, { windowStart: number; count: number }>();
+export async function softRateLimit(key: string, limit: number, windowMs: number): Promise<number> {
+  const t = now();
+  const windowStart = t - (t % windowMs);
+  let entry = local.get(key);
+  if (!entry || entry.windowStart !== windowStart) {
+    if (local.size > 5000) local.clear();
+    entry = { windowStart, count: 0 };
+    local.set(key, entry);
+  }
+  entry.count++;
+  if (entry.count <= Math.ceil(limit / 10)) return 0;
+  return rateLimit(key, limit, windowMs);
+}

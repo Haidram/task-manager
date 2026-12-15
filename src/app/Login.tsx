@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { fetchMe } from './lib/session';
+import { fetchMe, LAST_USER_KEY } from './lib/session';
 import { Button, buttonClass } from './ui/primitives';
 
 const ERRORS: Record<string, string> = {
@@ -28,6 +28,12 @@ export default function Login() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    // Whoever signs in next, the app checks with the server before opening a local copy.
+    try {
+      localStorage.removeItem(LAST_USER_KEY);
+    } catch {
+      /* ignore */
+    }
     const code = new URL(window.location.href).searchParams.get('error');
     if (code) setError(ERRORS[code] ?? ERRORS.oauth_failed ?? null);
     fetchMe()

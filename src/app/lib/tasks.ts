@@ -296,3 +296,48 @@ export function todayOverview(tasks: Task[], now: number, capacityMin: number) {
     week,
   };
 }
+
+/**
+ * Home's 7-day momentum and completion streak, from the local (D1-synced) copy, so Home needs no request.
+ * Counts one-time tasks that are done now (a reopened task doesn't count) and perpetual-task logs for the streak.
+ */
+export function localMomentum(tasks: Task[], now = Date.now()) {
+  const all = tasks.filter(live);
+  const todayStart = startOfDay(now).getTime();
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(todayStart, i - 6).getTime();
+    return { key: dateKey(date), date, completed: 0 };
+  });
+  const index = new Map(days.map((d, i) => [d.key, i]));
+  const weekStart = days[0]?.date ?? todayStart;
+  const prevStart = addDays(weekStart, -7).getTime();
+  let previous = 0;
+  let withDue = 0;
+  let onTime = 0;
+  const active = new Set<string>();
+  for (const t of all) {
+    if (t.type === 'perpetual') {
+      for (const c of t.completions) active.add(dateKey(c));
+      continue;
+    }
+    if (!isDone(t) || t.completedAt == null) continue;
+    const at = t.completedAt;
+    active.add(dateKey(at));
+    const i = index.get(dateKey(at));
+    if (i !== undefined && days[i]) {
+      days[i].completed++;
+      const d = deadline(t);
+      if (d != null) {
+        withDue++;
+        if (at <= d) onTime++;
+      }
+    } else if (at >= prevStart && at < weekStart) previous++;
+  }
+  let streak = 0;
+  let day = active.has(dateKey(now)) ? todayStart : addDays(todayStart, -1).getTime();
+  while (active.has(dateKey(day)) && streak < 366) {
+    streak++;
+    day = addDays(day, -1).getTime();
+  }
+  return { days, current: days.reduce((a, d) => a + d.completed, 0), previous, onTimeRate: withDue ? onTime / withDue : null, streak };
+}

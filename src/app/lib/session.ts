@@ -5,9 +5,11 @@ export interface SessionUser {
   name: string;
 }
 
-/** Task data is still kept in the browser, saved separately for each signed-in user. */
+/** Before IndexedDB, the workspace copy lived in localStorage under these keys; read once to migrate, then removed. */
 export const LEGACY_STATE_KEY = 'tm:state:v1';
 export const stateKey = (userId: string) => `tm:state:v1:${userId}`;
+/** Which account's local copy to open before the server answers. Cleared on the sign-in page. */
+export const LAST_USER_KEY = 'tm:user';
 
 /** Returns the signed-in user, or null when not signed in. */
 export async function fetchMe(): Promise<SessionUser | null> {

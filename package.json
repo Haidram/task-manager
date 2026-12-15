@@ -14,7 +14,8 @@
     "lint": "biome lint src tests astro.config.mjs",
     "test": "vitest run tests/unit --maxWorkers=1",
     "test:browser": "playwright test --config=playwright.site.config.mjs",
-    "verify:site": "npm run check && npm run lint && npm test && npm run build"
+    "verify:site": "npm run check && npm run lint && npm test && npm run build",
+    "measure": "vitest run tests/measure"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^15.0.0",

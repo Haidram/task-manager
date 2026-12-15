@@ -160,18 +160,51 @@ export function purgedEvent(taskId: string, t: number): TaskEvent {
 
 /* ---------------- SQL ---------------- */
 
+/** An event already stored, as read back for undo cancellation. */
+export interface StoredEvent {
+  at: number;
+  task_id: string;
+  type: string;
+  from_value: Value;
+  to_value: Value;
+}
+
+/** Recent events that a new event could undo. ?1 user, ?2 window start. A range scan on the primary key. */
+export const RECENT_EVENTS_SQL = 'SELECT at, task_id, type, from_value, to_value FROM task_events WHERE user_id = ?1 AND at >= ?2';
+
+/**
+ * Undo cancellation: a new event that exactly reverses one stored in the last UNDO_WINDOW_MS (same task, inverse
+ * type, from/to swapped) deletes that event instead of being stored. Each stored event cancels at most one new one.
+ * Done here from one read of the recent events, so the cost is that read, not a scan per new event.
+ */
+export function cancelUndone(events: TaskEvent[], recent: StoredEvent[]): { keep: TaskEvent[]; cancel: StoredEvent[] } {
+  const byKey = new Map<string, StoredEvent[]>();
+  for (const r of recent) {
+    const k = `${r.task_id}|${r.type}`;
+    byKey.set(k, [...(byKey.get(k) ?? []), r]);
+  }
+  const keep: TaskEvent[] = [];
+  const cancel: StoredEvent[] = [];
+  for (const e of events) {
+    const list = byKey.get(`${e.task_id}|${e.inv}`);
+    const i = list ? list.findIndex((r) => r.from_value === e.to && r.to_value === e.from) : -1;
+    if (list && i >= 0) {
+      cancel.push(...list.splice(i, 1));
+    } else keep.push(e);
+  }
+  return { keep, cancel };
+}
+
 const j = (path: string) => `json_extract(j.value, '$.${path}')`;
-const REVERSES = `task_events.task_id = ${j('task_id')} AND task_events.type = ${j('inv')} AND task_events.from_value IS ${j('to')} AND task_events.to_value IS ${j('from')}`;
 
 export const HISTORY_SQL = {
-  /** ?1 user, ?2 events JSON, ?3 undo-window start. Skips events that reverse a recent one. */
+  /** ?1 user, ?2 events JSON. */
   insertEvents: `INSERT INTO task_events (user_id, at, task_id, type, from_value, to_value)
-    SELECT ?1, ${j('at')}, ${j('task_id')}, ${j('type')}, ${j('from')}, ${j('to')} FROM json_each(?2) j
-    WHERE NOT EXISTS (SELECT 1 FROM task_events WHERE task_events.user_id = ?1 AND task_events.at >= ?3 AND ${REVERSES})
+    SELECT ?1, ${j('at')}, ${j('task_id')}, ${j('type')}, ${j('from')}, ${j('to')} FROM json_each(?2) j WHERE true
     ON CONFLICT DO NOTHING`,
-  /** Then removes the recent events those reversals cancelled. Must run after insertEvents. */
-  cancelReversed: `DELETE FROM task_events WHERE user_id = ?1 AND at >= ?3
-    AND EXISTS (SELECT 1 FROM json_each(?2) j WHERE ${REVERSES})`,
+  /** ?1 user, ?2 primary keys JSON. Deletes by primary key. */
+  deleteEvents: `DELETE FROM task_events WHERE user_id = ?1
+    AND (at, task_id, type) IN (SELECT ${j('at')}, ${j('task_id')}, ${j('type')} FROM json_each(?2) j)`,
   upsertOccurrences: `INSERT INTO task_occurrences (user_id, series_id, occurrence_at, task_id, due_at, completed_at)
     SELECT ?1, ${j('series_id')}, ${j('occurrence_at')}, ${j('task_id')}, ${j('due_at')}, ${j('completed_at')} FROM json_each(?2) j WHERE true
     ON CONFLICT (user_id, series_id, occurrence_at) DO UPDATE SET task_id = excluded.task_id, due_at = excluded.due_at, completed_at = excluded.completed_at`,
@@ -179,13 +212,12 @@ export const HISTORY_SQL = {
     AND EXISTS (SELECT 1 FROM json_each(?2) j WHERE task_occurrences.series_id = ${j('series_id')} AND task_occurrences.occurrence_at = ${j('occurrence_at')})`,
 };
 
-/** Statements that record a diff; append them to the same batch as the task writes. */
-export function historyStatements(d: D1Database, userId: string, diff: Diff, t: number): D1PreparedStatement[] {
+/** Statements that record a diff; append them to the same batch as the task writes. `recent` = RECENT_EVENTS_SQL rows. */
+export function historyStatements(d: D1Database, userId: string, diff: Diff, recent: StoredEvent[]): D1PreparedStatement[] {
   const out: D1PreparedStatement[] = [];
-  if (diff.events.length) {
-    const events = JSON.stringify(diff.events);
-    out.push(d.prepare(HISTORY_SQL.insertEvents).bind(userId, events, t - UNDO_WINDOW_MS), d.prepare(HISTORY_SQL.cancelReversed).bind(userId, events, t - UNDO_WINDOW_MS));
-  }
+  const { keep, cancel } = cancelUndone(diff.events, recent);
+  if (cancel.length) out.push(d.prepare(HISTORY_SQL.deleteEvents).bind(userId, JSON.stringify(cancel.map(({ at, task_id, type }) => ({ at, task_id, type })))));
+  if (keep.length) out.push(d.prepare(HISTORY_SQL.insertEvents).bind(userId, JSON.stringify(keep)));
   // Removals first, so completing → reopening → completing again in one sync ends with the occurrence present.
   if (diff.removed.length) out.push(d.prepare(HISTORY_SQL.deleteOccurrences).bind(userId, JSON.stringify(diff.removed)));
   if (diff.occurrences.length) out.push(d.prepare(HISTORY_SQL.upsertOccurrences).bind(userId, JSON.stringify(diff.occurrences)));
@@ -212,10 +244,32 @@ export async function purgeTrash(d: D1Database, t = Date.now()): Promise<number>
       .all<{ user_id: string; id: string }>();
     if (!rows.results.length) break;
     const keys = JSON.stringify(rows.results.map((r) => [r.user_id, r.id]));
+    const counts = new Map<string, number>();
+    for (const r of rows.results) counts.set(r.user_id, (counts.get(r.user_id) ?? 0) + 1);
+    const perUser = JSON.stringify([...counts]);
     const pick = `SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1)`;
     await d.batch([
       d.prepare(`INSERT INTO task_events (user_id, at, task_id, type) SELECT json_extract(value, '$[0]'), ?2, json_extract(value, '$[1]'), 'purged' FROM json_each(?1) WHERE true ON CONFLICT DO NOTHING`).bind(keys, t),
-      d.prepare(`DELETE FROM task_dependencies WHERE (user_id, depends_on_id) IN (${pick})`).bind(keys),
+      // One new sync version per affected user, and their task counters go down (counts computed here, so this
+      // is one primary-key update per user rather than a count per row).
+      d.prepare('INSERT OR IGNORE INTO sync_state (user_id, version, task_count) SELECT json_extract(value, \'$[0]\'), 0, 0 FROM json_each(?1)').bind(perUser),
+      d
+        .prepare(
+          `UPDATE sync_state SET version = version + 1, task_count = MAX(0, task_count - json_extract(j.value, '$[1]'))
+           FROM json_each(?1) j WHERE sync_state.user_id = json_extract(j.value, '$[0]')`,
+        )
+        .bind(perUser),
+      // Tombstones tell the user's other devices to drop the task.
+      d
+        .prepare(
+          `INSERT INTO task_tombstones (user_id, id, version, deleted_at)
+           SELECT json_extract(value, '$[0]') AS u, json_extract(value, '$[1]'), (SELECT version FROM sync_state s WHERE s.user_id = json_extract(value, '$[0]')), ?2
+           FROM json_each(?1) WHERE true
+           ON CONFLICT (user_id, id) DO UPDATE SET version = excluded.version, deleted_at = excluded.deleted_at`,
+        )
+        .bind(keys, t),
+      // Other tasks' links to the purged ones, within the affected users only (depends_on_id isn't indexed).
+      d.prepare(`DELETE FROM task_dependencies WHERE user_id IN (SELECT json_extract(value, '$[0]') FROM json_each(?2)) AND (user_id, depends_on_id) IN (${pick})`).bind(keys, perUser),
       d.prepare(`DELETE FROM tasks WHERE (user_id, id) IN (${pick})`).bind(keys),
     ]);
     total += rows.results.length;
@@ -238,14 +292,14 @@ export async function readHistory(d: D1Database, userId: string, q: HistoryQuery
   const params = q.taskId ? [userId, q.since, q.until, q.taskId] : [userId, q.since, q.until];
   const [events, occurrences] = await d.batch([
     d
-      .prepare(`SELECT at, task_id AS taskId, type, from_value AS "from", to_value AS "to" FROM task_events WHERE user_id = ?1 AND at >= ?2 AND at < ?3${taskFilter} ORDER BY at DESC LIMIT ${q.limit}`)
-      .bind(...params),
+      .prepare(`SELECT at, task_id AS taskId, type, from_value AS "from", to_value AS "to" FROM task_events WHERE user_id = ?1 AND at >= ?2 AND at < ?3${taskFilter} ORDER BY at DESC LIMIT ?${params.length + 1}`)
+      .bind(...params, q.limit),
     d
       .prepare(
         `SELECT series_id AS seriesId, occurrence_at AS occurrenceAt, task_id AS taskId, due_at AS dueAt, completed_at AS completedAt FROM task_occurrences
-         WHERE user_id = ?1 AND completed_at >= ?2 AND completed_at < ?3${taskFilter} ORDER BY completed_at DESC LIMIT ${q.limit}`,
+         WHERE user_id = ?1 AND completed_at >= ?2 AND completed_at < ?3${taskFilter} ORDER BY completed_at DESC LIMIT ?${params.length + 1}`,
       )
-      .bind(...params),
+      .bind(...params, q.limit),
   ]);
   return { events: events?.results ?? [], occurrences: occurrences?.results ?? [] };
 }

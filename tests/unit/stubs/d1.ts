@@ -40,7 +40,12 @@ export function createD1() {
     async batch(statements: Statement[]) {
       sqlite.exec('BEGIN');
       try {
-        const out = statements.map((s) => ({ results: exec(s.sql, s.params), success: true, meta: {} }));
+        const out = statements.map((s) => {
+          const stmt = sqlite.prepare(s.sql);
+          if (stmt.columns().length) return { results: stmt.all(...s.params) as Record<string, unknown>[], success: true, meta: {} };
+          const { changes } = stmt.run(...s.params);
+          return { results: [], success: true, meta: { changes: Number(changes) } };
+        });
         sqlite.exec('COMMIT');
         return out;
       } catch (err) {

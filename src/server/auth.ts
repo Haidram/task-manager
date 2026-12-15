@@ -104,7 +104,11 @@ export async function destroySession(ctx: APIContext): Promise<void> {
   ctx.cookies.delete(SESSION_COOKIE, { path: '/' });
 }
 
-/** Permanently delete a user. Tasks, workspace data, sessions, identities, mailboxes and inbox items go with it. */
+/**
+ * Permanently delete a user and every row that refers to them: tasks (subtasks and dependencies cascade), history,
+ * occurrences, sync state, deletion records, categories, preferences, workspace data, mailboxes, inbox items,
+ * sessions, sign-in identities and rate-limit counters. One transaction.
+ */
 export async function deleteUser(userId: string): Promise<void> {
   const d = await db();
   await d.batch([
@@ -112,6 +116,8 @@ export async function deleteUser(userId: string): Promise<void> {
     d.prepare('DELETE FROM tasks WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM task_events WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM task_occurrences WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM task_tombstones WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM sync_state WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM categories WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM user_preferences WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM user_tasks WHERE user_id = ?').bind(userId),
@@ -119,6 +125,8 @@ export async function deleteUser(userId: string): Promise<void> {
     d.prepare('DELETE FROM inbox_items WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM mail_accounts WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+    // Rate-limit counters keyed by this account (IP-keyed ones expire within a day).
+    d.prepare("DELETE FROM rate_limits WHERE key IN ('state:' || ?1, 'sync:' || ?1, 'write:' || ?1)").bind(userId),
     d.prepare('DELETE FROM oauth_identities WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM users WHERE id = ?').bind(userId),
   ]);

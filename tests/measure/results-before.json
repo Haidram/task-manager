@@ -1,0 +1,115 @@
+{
+  "migrations": {
+    "value": null,
+    "read": 38,
+    "written": 72,
+    "queries": 7,
+    "cpuMs": 266
+  },
+  "signup": {
+    "read": 0,
+    "written": 8,
+    "queries": 5,
+    "cpuMs": 78
+  },
+  "sessionCheck": {
+    "read": 2,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 16
+  },
+  "firstUploadSeed": {
+    "read": 583,
+    "written": 363,
+    "queries": 4,
+    "cpuMs": 94,
+    "tasks": 90
+  },
+  "fullLoadSeed": {
+    "read": 146,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 15
+  },
+  "fullLoad300": {
+    "read": 1270,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 31,
+    "bytes": 185747
+  },
+  "completeOne300": {
+    "read": 24,
+    "written": 5,
+    "queries": 2,
+    "cpuMs": 109
+  },
+  "createOne300": {
+    "read": 321,
+    "written": 5,
+    "queries": 3,
+    "cpuMs": 126
+  },
+  "saveSettingsOnly300": {
+    "read": 29,
+    "written": 1,
+    "queries": 1,
+    "cpuMs": 62
+  },
+  "analytics7_300": {
+    "read": 664,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 16
+  },
+  "analytics30_300": {
+    "read": 1224,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 63
+  },
+  "fullLoad2000": {
+    "read": 8410,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 78,
+    "bytes": 1237399
+  },
+  "completeOne2000": {
+    "read": 4823,
+    "written": 5,
+    "queries": 2,
+    "cpuMs": 109
+  },
+  "createOne2000": {
+    "read": 6821,
+    "written": 5,
+    "queries": 3,
+    "cpuMs": 48
+  },
+  "saveSettingsOnly2000": {
+    "read": 29,
+    "written": 1,
+    "queries": 1,
+    "cpuMs": 46
+  },
+  "analytics7_2000": {
+    "read": 5977,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 79
+  },
+  "analytics30_2000": {
+    "read": 9689,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 62
+  },
+  "cron": {
+    "read": 2,
+    "written": 0,
+    "queries": 2,
+    "cpuMs": 0
+  },
+  "dbBytes": 1118208
+}

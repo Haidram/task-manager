@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 
-const updated = 'December 13, 2026';
+const updated = 'December 15, 2026';
 ---
 
 <Base title="Privacy Policy · Task Manager" description="How Task Manager collects, uses and deletes your data, including data from Google and Microsoft.">
@@ -40,9 +40,13 @@ const updated = 'December 13, 2026';
 
       <h2>Your tasks</h2>
       <p>
-        Tasks, subtasks, categories, notifications and settings are saved to your account on our servers so they sync across your devices. A copy is also kept in your browser so the app opens quickly and works
-        offline. Only you can see your tasks.
+        Tasks, subtasks, categories, notifications and settings are saved to your account on our servers so they sync across your devices. Only you can see your tasks.
       </p>
+      <ul>
+        <li><strong>Task history.</strong> We record when a task is created, completed, reopened, rescheduled, re-prioritised, moved to Trash or deleted, with the old and new value (for example the previous due date). Task titles and descriptions aren’t part of the history. It powers Insights, and actions you undo within a few minutes are removed from it.</li>
+        <li><strong>Sync records.</strong> To sync between your devices we keep a version number for your workspace and, for 90 days, the IDs of tasks you permanently deleted, so your other devices remove them too.</li>
+        <li><strong>Copy in your browser.</strong> Your browser keeps a copy of your workspace (in IndexedDB) so the app opens quickly and works offline. Edits made offline are saved there and uploaded when you’re back online. Logging out removes this copy once everything has been saved; deleting your account removes it straight away.</li>
+      </ul>
 
       <h2>How we use Google and Microsoft data</h2>
       <p>
@@ -67,14 +71,18 @@ const updated = 'December 13, 2026';
       <h2>How long we keep it</h2>
       <ul>
         <li>Account data, tasks and settings: until you delete your account. Tasks in Trash are permanently deleted after 30 days.</li>
+        <li>Task history: 400 days, then deleted automatically.</li>
+        <li>Records of permanently deleted tasks (their IDs only): 90 days.</li>
         <li>Mailbox access and imported email: until you disconnect the mailbox or delete your account.</li>
-        <li>Expired sessions: removed when they expire or you sign out.</li>
+        <li>Sessions: removed when you sign out; expired ones are deleted by a daily cleanup.</li>
+        <li>Security counters: deleted within 24 hours by the same daily cleanup.</li>
+        <li>Backups: our database provider keeps point-in-time recovery data for up to 30 days, so deleted data can remain there for up to 30 days before it’s gone for good. It’s only used to recover from a failure.</li>
       </ul>
 
       <h2>Your choices</h2>
       <ul>
         <li><strong>Disconnect a mailbox</strong> in Settings → Integrations. This deletes its stored access and all email imported from it, and revokes Gmail access with Google.</li>
-        <li><strong>Delete your account</strong> in Profile → Delete account. This removes everything above, including your tasks, from our servers straight away.</li>
+        <li><strong>Delete your account</strong> in Profile → Delete account. This removes everything above, including your tasks, task history and imported email, from our servers straight away (backups expire as described above), and clears the copy in that browser.</li>
         <li>
           <strong>Revoke access from the provider</strong> at any time: <a href="https://myaccount.google.com/permissions">Google account permissions</a> or
           <a href="https://account.live.com/consent/Manage">Microsoft app permissions</a>.

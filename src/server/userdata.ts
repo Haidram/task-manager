@@ -1,5 +1,5 @@
 import { db, now } from './db';
-import { type Diff, diffTask, emptyDiff, historyStatements, PREV_COLUMNS, type PrevTask, purgedEvent } from './history';
+import { type Diff, diffTask, emptyDiff, historyStatements, type PrevTask, purgedEvent, RECENT_EVENTS_SQL, type StoredEvent, UNDO_WINDOW_MS } from './history';
 
 /**
  * Workspace storage in D1.
@@ -247,12 +247,15 @@ export interface ChangeSet {
   state?: unknown;
   upserts?: unknown;
   deletes?: unknown;
+  /** Task id → the server version the client's copy is based on (from a previous load or save). */
+  bases?: unknown;
 }
 
 export interface Changes {
   state: Json | null;
   upserts: Json[];
   deletes: string[];
+  bases: Record<string, number>;
 }
 
 /** Check a change set from the client. Returns an error message, or the cleaned-up changes. */
@@ -282,7 +285,12 @@ export function validateChanges(body: ChangeSet | null): string | Changes {
     if (!isId(id)) return 'Invalid task id in deletes.';
     deletes.push(id);
   }
-  return { state, upserts, deletes };
+  const bases: Record<string, number> = {};
+  if (body.bases !== undefined) {
+    if (!isObj(body.bases)) return 'bases must be an object.';
+    for (const [id, v] of Object.entries(body.bases)) if (isId(id) && Number.isSafeInteger(v) && (v as number) >= 0 && seen.has(id)) bases[id] = v as number;
+  }
+  return { state, upserts, deletes, bases };
 }
 
 /* ---------------- SQL ---------------- */
@@ -291,19 +299,47 @@ const json = (c: string) => `json_extract(value, '$.${c}')`;
 const changed = (table: string, cols: readonly string[]) => cols.map((c) => `${table}.${c} IS NOT excluded.${c}`).join(' OR ');
 
 const TASK_UPDATABLE = TASK_COLUMNS.filter((c) => c !== 'id');
+/**
+ * Columns with an index (migrations 0005–0006). Assigning one in an UPDATE rewrites its index entry even when the
+ * value is the same (measured: 3 rows written instead of 1), so updates list them only when they changed.
+ */
+const INDEXED = ['created_at', 'due_at', 'completed_at', 'deleted_at'] as const;
+const PLAIN = TASK_UPDATABLE.filter((c) => !(INDEXED as readonly string[]).includes(c));
+
+/**
+ * ?1 user, ?2 JSON rows of existing tasks. The insert never happens (the row exists); its ON CONFLICT update is a
+ * primary-key seek per row, and lists only the plain columns and the given indexed ones, so the write is one row plus
+ * the index entries that really changed. (UPDATE … FROM json_each made the planner scan the user's tasks.)
+ */
+function updateTasksSql(indexed: readonly string[]) {
+  const set = [...PLAIN, ...indexed].map((c) => `${c} = excluded.${c}`).join(', ');
+  return `INSERT INTO tasks (user_id, ${TASK_COLUMNS.join(', ')}, synced_at)
+    SELECT ?1, ${TASK_COLUMNS.map((c) => `json_extract(value, '$.${c}')`).join(', ')}, (SELECT version FROM sync_state WHERE user_id = ?1) FROM json_each(?2) WHERE true
+    ON CONFLICT (user_id, id) DO UPDATE SET ${set}, synced_at = excluded.synced_at`;
+}
+
 const SQL = {
+  /** Unchanged tasks are filtered out before this runs, so every row written is a real change. */
   upsertTasks: `INSERT INTO tasks (user_id, ${TASK_COLUMNS.join(', ')}, synced_at)
-    SELECT ?1, ${TASK_COLUMNS.map(json).join(', ')}, ?3 FROM json_each(?2) WHERE true
-    ON CONFLICT (user_id, id) DO UPDATE SET ${TASK_UPDATABLE.map((c) => `${c} = excluded.${c}`).join(', ')}, synced_at = excluded.synced_at
-    WHERE ${changed('tasks', TASK_UPDATABLE)}`,
-  deleteStaleSubtasks: `DELETE FROM subtasks WHERE user_id = ?1 AND task_id IN (SELECT value FROM json_each(?2))
-    AND NOT EXISTS (SELECT 1 FROM json_each(?3) j WHERE json_extract(j.value, '$.task_id') = subtasks.task_id AND json_extract(j.value, '$.id') = subtasks.id)`,
+    SELECT ?1, ${TASK_COLUMNS.map(json).join(', ')}, (SELECT version FROM sync_state WHERE user_id = ?1) FROM json_each(?2) WHERE true
+    ON CONFLICT (user_id, id) DO UPDATE SET ${TASK_UPDATABLE.map((c) => `${c} = excluded.${c}`).join(', ')}, synced_at = excluded.synced_at`,
+  /** First statement of every save that changes something: one new version, and the task counter moves by ?2. */
+  bumpVersion: `INSERT INTO sync_state (user_id, version, task_count) VALUES (?1, 1, MAX(0, ?2))
+    ON CONFLICT (user_id) DO UPDATE SET version = version + 1, task_count = MAX(0, task_count + ?2) RETURNING version`,
+  /** Re-created (e.g. an undone permanent delete) tasks are no longer deleted. */
+  clearTombstones: 'DELETE FROM task_tombstones WHERE user_id = ?1 AND id IN (SELECT value FROM json_each(?2))',
+  addTombstones: `INSERT INTO task_tombstones (user_id, id, version, deleted_at)
+    SELECT ?1, value, (SELECT version FROM sync_state WHERE user_id = ?1), ?3 FROM json_each(?2) WHERE true
+    ON CONFLICT (user_id, id) DO UPDATE SET version = excluded.version, deleted_at = excluded.deleted_at`,
+  /** ?2 = [[task_id, id], …]: exact keys computed from the stored rows, deleted by primary key. */
+  deleteSubtasks: `DELETE FROM subtasks WHERE user_id = ?1
+    AND (task_id, id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?2))`,
   upsertSubtasks: `INSERT INTO subtasks (user_id, task_id, id, title, done, completed_at, position)
     SELECT ?1, ${['task_id', 'id', 'title', 'done', 'completed_at', 'position'].map(json).join(', ')} FROM json_each(?2) WHERE true
     ON CONFLICT (user_id, task_id, id) DO UPDATE SET title = excluded.title, done = excluded.done, completed_at = excluded.completed_at, position = excluded.position
     WHERE ${changed('subtasks', ['title', 'done', 'completed_at', 'position'])}`,
-  deleteStaleDeps: `DELETE FROM task_dependencies WHERE user_id = ?1 AND task_id IN (SELECT value FROM json_each(?2))
-    AND NOT EXISTS (SELECT 1 FROM json_each(?3) j WHERE json_extract(j.value, '$.task_id') = task_dependencies.task_id AND json_extract(j.value, '$.depends_on_id') = task_dependencies.depends_on_id)`,
+  deleteDeps: `DELETE FROM task_dependencies WHERE user_id = ?1
+    AND (task_id, depends_on_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?2))`,
   upsertDeps: `INSERT INTO task_dependencies (user_id, task_id, depends_on_id, position)
     SELECT ?1, ${['task_id', 'depends_on_id', 'position'].map(json).join(', ')} FROM json_each(?2) WHERE true
     ON CONFLICT (user_id, task_id, depends_on_id) DO UPDATE SET position = excluded.position WHERE task_dependencies.position IS NOT excluded.position`,
@@ -326,8 +362,11 @@ const SQL = {
     ON CONFLICT (user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at WHERE user_state.data IS NOT excluded.data`,
 };
 
+/** `changed`: for an existing task, which indexed columns differ from the stored row. */
+type TaskRows = ReturnType<typeof taskToRows> & { isNew: boolean; changed?: string[] };
+
 /** Group tasks so each bound JSON parameter stays small; a task's subtasks and dependencies stay with it. */
-function chunkTasks(rows: ReturnType<typeof taskToRows>[]) {
+function chunkTasks(rows: TaskRows[]) {
   const chunks: (typeof rows)[] = [];
   let current: typeof rows = [];
   let size = 0;
@@ -351,32 +390,57 @@ function metaOf(state: Json): Json {
   return rest;
 }
 
-/** Build the write statements for a change set. All of them run in one batch (one transaction). */
-function writeStatements(d: D1Database, userId: string, changes: Changes, t: number): D1PreparedStatement[] {
-  const statements: D1PreparedStatement[] = [];
-  for (const chunk of chunkTasks(changes.upserts.map((task) => taskToRows(task, t)))) {
-    const ids = JSON.stringify(chunk.map((r) => r.task.id));
-    const subtasks = JSON.stringify(chunk.flatMap((r) => r.subtasks));
-    const deps = JSON.stringify(chunk.flatMap((r) => r.deps));
-    statements.push(
-      d.prepare(SQL.upsertTasks).bind(userId, JSON.stringify(chunk.map((r) => r.task)), t),
-      d.prepare(SQL.deleteStaleSubtasks).bind(userId, ids, subtasks),
-      d.prepare(SQL.upsertSubtasks).bind(userId, subtasks),
-      d.prepare(SQL.deleteStaleDeps).bind(userId, ids, deps),
-      d.prepare(SQL.upsertDeps).bind(userId, deps),
-    );
+interface Writes {
+  state: Json | null;
+  /** Tasks to write. `subtasks`/`deps` hold only the child rows to insert or update (empty when unchanged). */
+  rows: TaskRows[];
+  /** Child rows to delete, by key. */
+  staleSubtasks: [string, string][];
+  staleDeps: [string, string][];
+  deletes: string[];
+}
+
+/**
+ * Build the write statements for a change set. All of them run in one batch (one transaction). The first one bumps
+ * the user's sync version (RETURNING it) and moves the task counter by `net`. Every statement touches only rows that
+ * change, by primary key, so a save's cost is proportional to what changed.
+ */
+function writeStatements(d: D1Database, userId: string, w: Writes, t: number, net: number): D1PreparedStatement[] {
+  const statements: D1PreparedStatement[] = [d.prepare(SQL.bumpVersion).bind(userId, net)];
+  for (const chunk of chunkTasks(w.rows)) {
+    const added = chunk.filter((r) => r.isNew);
+    if (added.length) statements.push(d.prepare(SQL.upsertTasks).bind(userId, JSON.stringify(added.map((r) => r.task))));
+    // Existing tasks, grouped by which indexed columns changed (usually one or two groups).
+    const groups = new Map<string, TaskRows[]>();
+    for (const r of chunk) {
+      if (r.isNew) continue;
+      const key = (r.changed ?? [...INDEXED]).join(',');
+      groups.set(key, [...(groups.get(key) ?? []), r]);
+    }
+    for (const [key, list] of groups) statements.push(d.prepare(updateTasksSql(key ? key.split(',') : [])).bind(userId, JSON.stringify(list.map((r) => r.task))));
+    const fresh = added.map((r) => r.task.id);
+    if (fresh.length) statements.push(d.prepare(SQL.clearTombstones).bind(userId, JSON.stringify(fresh)));
+    const subtasks = chunk.flatMap((r) => r.subtasks);
+    const deps = chunk.flatMap((r) => r.deps);
+    if (subtasks.length) statements.push(d.prepare(SQL.upsertSubtasks).bind(userId, JSON.stringify(subtasks)));
+    if (deps.length) statements.push(d.prepare(SQL.upsertDeps).bind(userId, JSON.stringify(deps)));
   }
-  if (changes.deletes.length) statements.push(d.prepare(SQL.deleteTasks).bind(userId, JSON.stringify(changes.deletes)));
-  if (changes.state) {
-    const p = settingsToRow(changes.state.settings);
-    const categories = JSON.stringify(categoriesToRows(changes.state.categories));
+  if (w.staleSubtasks.length) statements.push(d.prepare(SQL.deleteSubtasks).bind(userId, JSON.stringify(w.staleSubtasks)));
+  if (w.staleDeps.length) statements.push(d.prepare(SQL.deleteDeps).bind(userId, JSON.stringify(w.staleDeps)));
+  if (w.deletes.length) {
+    const ids = JSON.stringify(w.deletes);
+    statements.push(d.prepare(SQL.addTombstones).bind(userId, ids, t), d.prepare(SQL.deleteTasks).bind(userId, ids));
+  }
+  if (w.state) {
+    const p = settingsToRow(w.state.settings);
+    const categories = JSON.stringify(categoriesToRows(w.state.categories));
     statements.push(
       d
         .prepare(SQL.upsertPreferences)
         .bind(userId, p.theme, p.week_start, p.default_reminder_min, p.daily_capacity_min, p.notify_reminders, p.notify_overdue, p.notify_unblocked, p.notify_browser, p.sidebar_collapsed, t),
       d.prepare(SQL.deleteStaleCategories).bind(userId, categories),
       d.prepare(SQL.upsertCategories).bind(userId, categories, t),
-      d.prepare(SQL.upsertState).bind(userId, JSON.stringify(metaOf(changes.state)), t),
+      d.prepare(SQL.upsertState).bind(userId, JSON.stringify(metaOf(w.state)), t),
     );
   }
   return statements;
@@ -400,9 +464,9 @@ async function migrateLegacy(d: D1Database, userId: string, stateJson: string): 
   } catch {
     state = {};
   }
-  const rows = await d.prepare('SELECT data FROM user_tasks WHERE user_id = ?').bind(userId).all<{ data: string }>();
+  const legacy = await d.prepare('SELECT data FROM user_tasks WHERE user_id = ?').bind(userId).all<{ data: string }>();
   const upserts: Json[] = [];
-  for (const r of rows.results) {
+  for (const r of legacy.results) {
     try {
       const task = JSON.parse(r.data) as unknown;
       if (isObj(task) && isId(task.id)) upserts.push(task);
@@ -410,7 +474,9 @@ async function migrateLegacy(d: D1Database, userId: string, stateJson: string): 
       /* Skip unreadable rows; the original stays in user_tasks. */
     }
   }
-  await d.batch(writeStatements(d, userId, { state, upserts, deletes: [] }, now()));
+  const t = now();
+  const rows = upserts.map((u) => ({ ...taskToRows(u, t), isNew: true }));
+  await d.batch(writeStatements(d, userId, { state, rows, staleSubtasks: [], staleDeps: [], deletes: [] }, t, upserts.length));
 }
 
 /**
@@ -431,91 +497,279 @@ async function ensureMigrated(d: D1Database, userId: string): Promise<boolean> {
   return true;
 }
 
-/* ---------------- Public API ---------------- */
+/* ---------------- Reading ---------------- */
 
-async function readAll(d: D1Database, userId: string) {
-  const [prefs, state, categories, tasks, subtasks, deps] = await d.batch([
-    d.prepare('SELECT * FROM user_preferences WHERE user_id = ?').bind(userId),
-    d.prepare('SELECT data FROM user_state WHERE user_id = ?').bind(userId),
-    d.prepare('SELECT id, name, color FROM categories WHERE user_id = ? ORDER BY position').bind(userId),
-    d.prepare(`SELECT ${TASK_COLUMNS.join(', ')} FROM tasks WHERE user_id = ?`).bind(userId),
-    d.prepare('SELECT task_id, id, title, done, completed_at, position FROM subtasks WHERE user_id = ? ORDER BY task_id, position').bind(userId),
-    d.prepare('SELECT task_id, depends_on_id, position FROM task_dependencies WHERE user_id = ? ORDER BY task_id, position').bind(userId),
-  ]);
-  return {
-    prefs: prefs?.results[0] as PreferencesRow | undefined,
-    stateData: (state?.results[0] as { data: string } | undefined)?.data,
-    categories: (categories?.results ?? []) as Json[],
-    tasks: (tasks?.results ?? []) as TaskRow[],
-    subtasks: (subtasks?.results ?? []) as SubtaskRow[],
-    deps: (deps?.results ?? []) as DependencyRow[],
-  };
+/** Tasks per page of a full sync: keeps each response (and the Worker CPU to build it) small. */
+export const PAGE_SIZE = 250;
+
+type Row = Record<string, unknown>;
+const rowsOf = <T>(r: D1Result | undefined) => (r?.results ?? []) as T[];
+
+function group<T extends { task_id: string }>(list: T[], sortBy?: (a: T, b: T) => number) {
+  const m = new Map<string, T[]>();
+  for (const x of list) m.set(x.task_id, [...(m.get(x.task_id) ?? []), x]);
+  if (sortBy) for (const v of m.values()) v.sort(sortBy);
+  return m;
 }
 
-export async function loadUserData(userId: string): Promise<StoredData> {
-  const d = await db();
-  let r = await readAll(d, userId);
-  if (!r.prefs && r.stateData !== undefined) {
-    await migrateLegacy(d, userId, r.stateData);
-    r = await readAll(d, userId);
-  }
-  if (!r.prefs) return { exists: false, state: null, tasks: [] };
-  migrated.add(userId);
-  const group = <T extends { task_id: string }>(list: T[]) => {
-    const m = new Map<string, T[]>();
-    for (const x of list) m.set(x.task_id, [...(m.get(x.task_id) ?? []), x]);
-    return m;
-  };
-  const subs = group(r.subtasks);
-  const deps = group(r.deps);
+/**
+ * Subtasks and dependencies of the given tasks, sorted here rather than in SQL (a sort costs D1 reads too).
+ * `range`: the ids are a contiguous page in id order, so one primary-key range covers exactly their children
+ * without reading the id list.
+ */
+async function childrenOf(d: D1Database, userId: string, ids: string[], range = false) {
+  if (!ids.length) return { subs: new Map<string, SubtaskRow[]>(), deps: new Map<string, DependencyRow[]>() };
+  const where = range ? 'task_id >= ?2 AND task_id <= ?3' : 'task_id IN (SELECT value FROM json_each(?2))';
+  const params = range ? [userId, ids[0], ids[ids.length - 1]] : [userId, JSON.stringify(ids)];
+  const [subs, deps] = await d.batch([
+    d.prepare(`SELECT task_id, id, title, done, completed_at, position FROM subtasks WHERE user_id = ?1 AND ${where}`).bind(...params),
+    d.prepare(`SELECT task_id, depends_on_id, position FROM task_dependencies WHERE user_id = ?1 AND ${where}`).bind(...params),
+  ]);
+  const byPos = (a: { position: number }, b: { position: number }) => a.position - b.position;
+  return { subs: group(rowsOf<SubtaskRow>(subs), byPos), deps: group(rowsOf<DependencyRow>(deps), byPos) };
+}
+
+function toTasks(rows: (TaskRow & { synced_at: number })[], c: Awaited<ReturnType<typeof childrenOf>>) {
+  const versions: Record<string, number> = {};
+  const tasks = rows.map((r) => {
+    versions[String(r.id)] = Number(r.synced_at);
+    return rowsToTask(r, c.subs.get(String(r.id)) ?? [], c.deps.get(String(r.id)) ?? []);
+  });
+  return { tasks, versions };
+}
+
+function metaState(prefs: PreferencesRow, stateData: string | undefined, categories: Json[]): Json {
   let meta: Json = {};
   try {
-    const parsed = r.stateData ? (JSON.parse(r.stateData) as unknown) : {};
+    const parsed = stateData ? (JSON.parse(stateData) as unknown) : {};
     if (isObj(parsed)) meta = metaOf(parsed);
   } catch {
     /* Start from an empty workspace remainder. */
   }
+  return { ...meta, categories, settings: rowToSettings(prefs) };
+}
+
+const TASK_SELECT = `SELECT ${TASK_COLUMNS.join(', ')}, synced_at FROM tasks`;
+const META_SQL = {
+  sync: 'SELECT version, task_count, pruned_version FROM sync_state WHERE user_id = ?',
+  prefs: 'SELECT * FROM user_preferences WHERE user_id = ?',
+  state: 'SELECT data FROM user_state WHERE user_id = ?',
+  categories: 'SELECT id, name, color FROM categories WHERE user_id = ? ORDER BY position',
+};
+
+export interface SyncPage {
+  exists: boolean;
+  /** Sync version the page was read at. Use the first page's as the cursor for later incremental syncs. */
+  version: number;
+  /** Workspace settings, categories and the rest: first page only. */
+  state?: Json | null;
+  tasks: Json[];
+  /** Task id → server version of that task (the base for the next edit). */
+  versions: Record<string, number>;
+  /** Pass as `after` for the next page; null on the last one. */
+  next: string | null;
+}
+
+/** One page of a full sync, in primary-key order (no sort, no scan beyond the page). */
+export async function readPage(userId: string, after: string | null, limit = PAGE_SIZE): Promise<SyncPage> {
+  const d = await db();
+  const pageSql = d.prepare(`${TASK_SELECT} WHERE user_id = ?1 AND id > ?2 ORDER BY id LIMIT ?3`).bind(userId, after ?? '', limit);
+  let version = 0;
+  let state: Json | null | undefined;
+  let rows: (TaskRow & { synced_at: number })[];
+  if (after == null) {
+    let r = await d.batch([d.prepare(META_SQL.sync).bind(userId), d.prepare(META_SQL.prefs).bind(userId), d.prepare(META_SQL.state).bind(userId), d.prepare(META_SQL.categories).bind(userId), pageSql]);
+    const legacy = rowsOf<{ data: string }>(r[2])[0]?.data;
+    if (!rowsOf(r[1]).length && legacy !== undefined) {
+      await migrateLegacy(d, userId, legacy);
+      r = await d.batch([d.prepare(META_SQL.sync).bind(userId), d.prepare(META_SQL.prefs).bind(userId), d.prepare(META_SQL.state).bind(userId), d.prepare(META_SQL.categories).bind(userId), pageSql]);
+    }
+    const prefs = rowsOf<PreferencesRow>(r[1])[0];
+    if (!prefs) return { exists: false, version: Number(rowsOf<Row>(r[0])[0]?.version ?? 0), state: null, tasks: [], versions: {}, next: null };
+    migrated.add(userId);
+    version = Number(rowsOf<Row>(r[0])[0]?.version ?? 0);
+    state = metaState(prefs, rowsOf<{ data: string }>(r[2])[0]?.data, rowsOf<Json>(r[3]));
+    rows = rowsOf(r[4]);
+  } else {
+    const [v, page] = await d.batch([d.prepare(META_SQL.sync).bind(userId), pageSql]);
+    version = Number(rowsOf<Row>(v)[0]?.version ?? 0);
+    rows = rowsOf(page);
+  }
+  const { tasks, versions } = toTasks(rows, await childrenOf(d, userId, rows.map((r) => String(r.id)), true));
+  return { exists: true, version, ...(state !== undefined ? { state } : {}), tasks, versions, next: rows.length === limit ? String(rows[rows.length - 1]?.id) : null };
+}
+
+export type SyncChanges =
+  | { unchanged: true; version: number }
+  | { reset: true; version: number }
+  | { version: number; state: Json | null; tasks: Json[]; versions: Record<string, number>; deleted: string[] };
+
+/**
+ * What changed since sync version `since`. When nothing did, this costs one row read. Otherwise it reads the
+ * workspace settings, scans the user's task rows for synced_at > since, and fetches only the changed tasks' children.
+ */
+export async function readChanges(userId: string, since: number): Promise<SyncChanges> {
+  const d = await db();
+  const head = rowsOf<{ version: number; pruned_version: number }>(await d.prepare(META_SQL.sync).bind(userId).all())[0];
+  const version = Number(head?.version ?? 0);
+  if (version <= since) return { unchanged: true, version };
+  if (since < Number(head?.pruned_version ?? 0)) return { reset: true, version };
+  const [v, prefs, st, cats, rows, gone] = await d.batch([
+    d.prepare(META_SQL.sync).bind(userId),
+    d.prepare(META_SQL.prefs).bind(userId),
+    d.prepare(META_SQL.state).bind(userId),
+    d.prepare(META_SQL.categories).bind(userId),
+    d.prepare(`${TASK_SELECT} WHERE user_id = ?1 AND synced_at > ?2`).bind(userId, since),
+    d.prepare('SELECT id FROM task_tombstones WHERE user_id = ?1 AND version > ?2').bind(userId, since),
+  ]);
+  const p = rowsOf<PreferencesRow>(prefs)[0];
+  const changed = rowsOf<TaskRow & { synced_at: number }>(rows);
+  const { tasks, versions } = toTasks(changed, await childrenOf(d, userId, changed.map((r) => String(r.id))));
+  const live = new Set(Object.keys(versions));
+  return {
+    version: Number(rowsOf<Row>(v)[0]?.version ?? version),
+    state: p ? metaState(p, rowsOf<{ data: string }>(st)[0]?.data, rowsOf<Json>(cats)) : null,
+    tasks,
+    versions,
+    deleted: rowsOf<{ id: string }>(gone)
+      .map((r) => r.id)
+      .filter((id) => !live.has(id)),
+  };
+}
+
+/** The whole workspace (all pages). Used by tests and the legacy path; the app syncs page by page. */
+export async function loadUserData(userId: string): Promise<StoredData> {
+  const first = await readPage(userId, null);
+  if (!first.exists) return { exists: false, state: null, tasks: [] };
+  const tasks = [...first.tasks];
+  for (let next = first.next; next; ) {
+    const page = await readPage(userId, next);
+    tasks.push(...page.tasks);
+    next = page.next;
+  }
+  const meta = { ...(first.state ?? {}) };
   // Reminder bookkeeping is keyed by task id; drop entries for tasks that no longer exist (e.g. purged from trash).
-  const live = new Set(r.tasks.map((t) => String(t.id)));
+  const live = new Set(tasks.map((t) => String(t.id)));
   for (const key of ['sentReminders', 'sentOverdue']) {
     const map = meta[key];
     if (isObj(map)) meta[key] = Object.fromEntries(Object.entries(map).filter(([id]) => live.has(id)));
   }
-  return {
-    exists: true,
-    state: { ...meta, categories: r.categories, settings: rowToSettings(r.prefs) },
-    tasks: r.tasks.map((t) => rowsToTask(t, subs.get(String(t.id)) ?? [], deps.get(String(t.id)) ?? [])),
-  };
+  return { exists: true, state: meta, tasks };
 }
 
-/** Apply validated changes in one transaction, with their history. Last write wins per task. Returns an error message if refused. */
-export async function saveChanges(userId: string, changes: Changes): Promise<string | null> {
+/* ---------------- Saving ---------------- */
+
+export interface SaveResult {
+  error: string | null;
+  /** The user's sync version after this save. Unchanged when the save changed nothing. */
+  version: number;
+  /** True when this save created `version` and nothing else was saved since `version - 1`. */
+  bumped: boolean;
+  /** Tasks where another device's newer edit was kept: the server's copy and its version. */
+  conflicts: { task: Json; version: number }[];
+}
+
+const sameRow = (a: Row, b: Row) => TASK_COLUMNS.every((c) => (a[c] ?? null) === (b[c] ?? null));
+const sameList = <T extends Row>(a: T[], b: T[], cols: string[]) => a.length === b.length && a.every((x, i) => cols.every((c) => (x[c] ?? null) === ((b[i] as Row)[c] ?? null)));
+const SUB_COLS = ['id', 'title', 'done', 'completed_at', 'position'];
+const DEP_COLS = ['depends_on_id', 'position'];
+
+/**
+ * Apply validated changes in one transaction, with their history.
+ *
+ * - Tasks identical to the stored copy (including subtasks and dependencies) are skipped: no writes, no new version.
+ * - Conflicts: when the client says which server version its copy is based on (`bases`) and the stored task has
+ *   changed since, the edit with the later `updatedAt` wins. A losing edit is not written; the stored copy is
+ *   returned so the client can take it. Clients that send no base keep the old last-write-wins behaviour.
+ * - Permanent deletes leave a tombstone so other devices drop the task; re-uploading the task (undo) clears it.
+ */
+export async function saveChangesDetailed(userId: string, changes: Changes): Promise<SaveResult> {
   const d = await db();
   const hasWorkspace = await ensureMigrated(d, userId);
   const t = now();
-  // The stored versions of every task touched: needed for history, and to count new tasks against the limit.
-  const ids = [...changes.upserts.map((u) => u.id as string), ...changes.deletes];
-  const prev = new Map<string, PrevTask>();
+  const upIds = changes.upserts.map((u) => u.id as string);
+  const ids = [...upIds, ...changes.deletes];
+  const idsJson = JSON.stringify(ids);
+  const upJson = JSON.stringify(upIds);
+  // One round trip for everything the decision needs: counters, the stored tasks and children, recent events.
+  const reads = [d.prepare(META_SQL.sync).bind(userId)];
   if (ids.length) {
-    const rows = await d.prepare(`SELECT ${PREV_COLUMNS} FROM tasks WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`).bind(userId, JSON.stringify(ids)).all<PrevTask>();
-    for (const r of rows.results) prev.set(r.id, r);
+    reads.push(
+      d.prepare(`${TASK_SELECT} WHERE user_id = ?1 AND id IN (SELECT value FROM json_each(?2))`).bind(userId, idsJson),
+      d.prepare('SELECT task_id, id, title, done, completed_at, position FROM subtasks WHERE user_id = ?1 AND task_id IN (SELECT value FROM json_each(?2))').bind(userId, upJson),
+      d.prepare('SELECT task_id, depends_on_id, position FROM task_dependencies WHERE user_id = ?1 AND task_id IN (SELECT value FROM json_each(?2))').bind(userId, upJson),
+      d.prepare(RECENT_EVENTS_SQL).bind(userId, t - UNDO_WINDOW_MS),
+    );
   }
-  const added = changes.upserts.filter((u) => !prev.has(u.id as string)).length;
-  if (added > changes.deletes.length) {
-    const total = await d.prepare('SELECT COUNT(*) AS n FROM tasks WHERE user_id = ?').bind(userId).first<{ n: number }>();
-    if ((total?.n ?? 0) + added - changes.deletes.length > DATA_LIMITS.maxTasks)
-      return `You’ve reached the limit of ${DATA_LIMITS.maxTasks.toLocaleString('en')} tasks. Permanently delete some from Trash first.`;
+  const [head, prevRes, subRes, depRes, recentRes] = await d.batch(reads);
+  const sync = rowsOf<{ version: number; task_count: number }>(head)[0];
+  const version0 = Number(sync?.version ?? 0);
+  const prev = new Map(rowsOf<TaskRow & { synced_at: number }>(prevRes).map((r) => [String(r.id), r]));
+  const byPos = (a: { position: number }, b: { position: number }) => a.position - b.position;
+  const prevSubs = group(rowsOf<SubtaskRow>(subRes), byPos);
+  const prevDeps = group(rowsOf<DependencyRow>(depRes), byPos);
+
+  const accepted: Json[] = [];
+  const rows: TaskRows[] = [];
+  const staleSubtasks: [string, string][] = [];
+  const staleDeps: [string, string][] = [];
+  const conflicts: SaveResult['conflicts'] = [];
+  for (const u of changes.upserts) {
+    const id = u.id as string;
+    const old = prev.get(id);
+    const next = taskToRows(u, t);
+    if (!old) {
+      accepted.push(u);
+      rows.push({ ...next, isNew: true });
+      continue;
+    }
+    const oldSubs = prevSubs.get(id) ?? [];
+    const oldDeps = prevDeps.get(id) ?? [];
+    const subsSame = sameList(next.subtasks as unknown as Row[], oldSubs as unknown as Row[], SUB_COLS);
+    const depsSame = sameList(next.deps as unknown as Row[], oldDeps as unknown as Row[], DEP_COLS);
+    if (sameRow(old, next.task) && subsSame && depsSame) continue;
+    const base = changes.bases[id];
+    if (base !== undefined && Number(old.synced_at) > base && Number(next.task.updated_at) <= Number(old.updated_at)) {
+      conflicts.push({ task: rowsToTask(old, oldSubs, oldDeps), version: Number(old.synced_at) });
+      continue;
+    }
+    accepted.push(u);
+    const subIds = new Set(next.subtasks.map((x) => x.id));
+    const depIds = new Set(next.deps.map((x) => x.depends_on_id));
+    for (const x of oldSubs) if (!subIds.has(x.id)) staleSubtasks.push([id, x.id]);
+    for (const x of oldDeps) if (!depIds.has(x.depends_on_id)) staleDeps.push([id, x.depends_on_id]);
+    const changed = INDEXED.filter((c) => (old[c] ?? null) !== (next.task[c] ?? null));
+    rows.push({ ...next, subtasks: subsSame ? [] : next.subtasks, deps: depsSame ? [] : next.deps, isNew: false, changed });
+  }
+  const deletes = changes.deletes.filter((id) => prev.has(id));
+  const added = accepted.filter((u) => !prev.has(u.id as string)).length;
+  const net = added - deletes.length;
+  if (!accepted.length && !deletes.length && !changes.state) return { error: null, version: version0, bumped: false, conflicts };
+
+  const statements: D1PreparedStatement[] = [];
+  if (added > 0 && Number(sync?.task_count ?? 0) + net > DATA_LIMITS.maxTasks) {
+    // The counter is a hint (a concurrent save can skew it); near the limit, count exactly and repair it.
+    const total = Number((await d.prepare('SELECT COUNT(*) AS n FROM tasks WHERE user_id = ?').bind(userId).first<{ n: number }>())?.n ?? 0);
+    if (total + net > DATA_LIMITS.maxTasks) return { error: `You’ve reached the limit of ${DATA_LIMITS.maxTasks.toLocaleString('en')} tasks. Permanently delete some from Trash first.`, version: version0, bumped: false, conflicts };
+    statements.push(d.prepare('UPDATE sync_state SET task_count = ?2 WHERE user_id = ?1').bind(userId, total));
   }
   const diff: Diff = emptyDiff();
   if (hasWorkspace) {
-    for (const u of changes.upserts) {
+    for (const u of accepted) {
       const { task } = taskToRows(u, t);
       const seriesId = typeof u.seriesId === 'string' && ID.test(u.seriesId) ? u.seriesId : null;
-      diffTask(prev.get(u.id as string), { ...(task as unknown as PrevTask), seriesId }, t, diff);
+      diffTask(prev.get(u.id as string) as PrevTask | undefined, { ...(task as unknown as PrevTask), seriesId }, t, diff);
     }
-    for (const id of changes.deletes) if (prev.has(id)) diff.events.push(purgedEvent(id, t));
+    for (const id of deletes) diff.events.push(purgedEvent(id, t));
   }
-  const statements = [...writeStatements(d, userId, changes, t), ...historyStatements(d, userId, diff, t)];
-  if (statements.length) await d.batch(statements);
-  return null;
+  const write = writeStatements(d, userId, { state: changes.state, rows, staleSubtasks, staleDeps, deletes }, t, net);
+  const history = historyStatements(d, userId, diff, rowsOf<StoredEvent>(recentRes));
+  const results = await d.batch([...statements, ...write, ...history]);
+  const version = Number(rowsOf<{ version: number }>(results[statements.length])[0]?.version ?? version0 + 1);
+  return { error: null, version, bumped: true, conflicts };
+}
+
+/** saveChangesDetailed, returning only the error message (or null). */
+export async function saveChanges(userId: string, changes: Omit<Changes, 'bases'> & { bases?: Record<string, number> }): Promise<string | null> {
+  return (await saveChangesDetailed(userId, { ...changes, bases: changes.bases ?? {} })).error;
 }

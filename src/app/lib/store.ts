@@ -6,9 +6,11 @@ import { blockers, isDone, live } from './tasks';
 import type { AppNotification, AppState, Category, Profile, Settings, Status, Task, ThemePref } from './types';
 import { SELF_ID } from './types';
 
-import { LEGACY_STATE_KEY, type SessionUser, stateKey } from './session';
+import { idbDelete, idbGet, idbPut } from './idb';
+import { buildUploads, collectChanges, type Known, type Meta, mergeRemote, metaOf, pruneBookkeeping, type Remote, snapshot } from './outbox';
+import { signOut as baseSignOut, LAST_USER_KEY, LEGACY_STATE_KEY, type SessionUser, stateKey } from './session';
 
-export { fetchMe, signOut } from './session';
+export { fetchMe } from './session';
 
 const THEME_KEY = 'tm:theme';
 const TRASH_DAYS = 30;
@@ -44,80 +46,84 @@ function emptyState(): AppState {
   };
 }
 
+/** Profile name and email always come from the signed-in account; trash older than 30 days is hidden. */
+function withAccount(s: AppState, user: SessionUser): AppState {
+  const name = user.name || user.email;
+  const cutoff = Date.now() - TRASH_DAYS * DAY;
+  const members = s.members.map((m) => (m.id === SELF_ID ? { ...m, name, email: user.email } : m));
+  return { ...s, profile: { ...s.profile, id: SELF_ID, name, email: user.email }, members, tasks: s.tasks.filter((t) => t.deletedAt == null || t.deletedAt > cutoff) };
+}
+
 export const loadError = signal<string | null>(null);
 export const state = signal<AppState>(emptyState());
 
-/** Storage key of the signed-in user's local copy; null until initStore runs. */
-let currentKey: string | null = null;
-let currentUser: SessionUser | null = null;
-
 /* ---------------- Server sync ----------------
- * The server (D1) is the source of truth. The browser keeps a copy in localStorage so the
- * app opens instantly and keeps working offline. Edits are diffed against what the server
- * last confirmed and uploaded in small batches a moment after they happen.
+ * D1 is the source of truth. This browser keeps the workspace in IndexedDB, so pages open instantly and work
+ * offline, and talks to the server only about differences:
+ *
+ * - Pull: `GET /api/data?since=<cursor>` returns nothing when no other device changed anything (one row read on the
+ *   server), else only the changed tasks and deletions. The first load on a device pages through everything once.
+ * - Push: local edits go into a persistent outbox (`pending` task ids + `pendingMeta`). Uploads say which server
+ *   version each task copy is based on (`bases`), so the server can detect edits made elsewhere meanwhile and keep
+ *   the later one. A losing edit is replaced by the server's copy and the user is told.
+ * - Tabs: every tab persists to IndexedDB and announces it on a BroadcastChannel; the others adopt the record.
+ *   Uploads run under a Web Lock, so two tabs never send the same changes at once.
  */
 
 export type SyncStatus = 'saved' | 'saving' | 'offline' | 'error';
 export const syncStatus = signal<SyncStatus>('saved');
-/** Bumped whenever the server's copy changes (a save landed, or another device's edits were loaded). */
-export const serverRevision = signal(0);
+/** Newest server sync version this tab has seen (from loads or saves). Insights uses it to skip refetching. */
+export const latestVersion = signal(0);
 
-type Meta = Omit<AppState, 'tasks'>;
-interface ServerData {
+const RECORD_VERSION = 2;
+const journalKey = (userId: string) => `tm:journal:${userId}`;
+const legacyDirtyKey = (userId: string) => `tm:dirty:v1:${userId}`;
+const PULL_INTERVAL_MS = 30_000;
+
+interface LocalRecord {
+  v: typeof RECORD_VERSION;
+  userId: string;
+  state: AppState;
+  cursor: number | null;
+  bases: Record<string, number>;
+  pending: string[];
+  pendingMeta: boolean;
+  savedAt: number;
+}
+
+interface ServerPage {
+  user: SessionUser;
   exists: boolean;
-  state: Meta | null;
+  version: number;
+  state?: Meta | null;
   tasks: Task[];
+  versions: Record<string, number>;
+  next: string | null;
 }
+type ServerChanges = { user: SessionUser; version: number } & (
+  | { unchanged: true }
+  | { reset: true }
+  | { state: Meta | null; tasks: Task[]; versions: Record<string, number>; deleted: string[] }
+);
 
-const metaOf = (s: AppState): Meta => {
-  const { tasks: _tasks, ...rest } = s;
-  return rest;
-};
-
-/** What the server has, as JSON per task. null = unknown (not loaded yet). */
-let synced: { tasks: Map<string, string>; meta: string } | null = null;
+let currentUser: SessionUser | null = null;
+let cursor: number | null = null;
+let bases: Record<string, number> = {};
+const pending = new Set<string>();
+let pendingMeta = false;
+let known: Known = { tasks: new Map(), meta: '' };
+let adopting = false;
+let lastSavedAt = 0;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
-let inflight = false;
+let persistQueued = false;
+let persisting: Promise<unknown> | null = null;
 let retryMs = 0;
-let lastRefresh = 0;
-const dirtyKey = (userId: string) => `tm:dirty:v1:${userId}`;
-const CHUNK = 400;
+let lastPull = 0;
+let pulling: Promise<void> | null = null;
+let channel: BroadcastChannel | null = null;
+const tabId = uid();
 
-function snapshotOf(s: AppState) {
-  return { tasks: new Map(s.tasks.map((t) => [t.id, JSON.stringify(t)])), meta: JSON.stringify(metaOf(s)) };
-}
-
-function diff(s: AppState) {
-  if (!synced) return null;
-  const upserts: Task[] = [];
-  const seen = new Set<string>();
-  for (const t of s.tasks) {
-    seen.add(t.id);
-    if (synced.tasks.get(t.id) !== JSON.stringify(t)) upserts.push(t);
-  }
-  const deletes = [...synced.tasks.keys()].filter((id) => !seen.has(id));
-  const metaJson = JSON.stringify(metaOf(s));
-  const metaChanged = metaJson !== synced.meta;
-  if (!upserts.length && !deletes.length && !metaChanged) return null;
-  return { upserts, deletes, metaJson, meta: metaChanged ? metaOf(s) : undefined };
-}
-
-function setDirty(dirty: boolean) {
-  if (!currentUser) return;
-  try {
-    if (dirty) localStorage.setItem(dirtyKey(currentUser.id), '1');
-    else localStorage.removeItem(dirtyKey(currentUser.id));
-  } catch {
-    /* ignore */
-  }
-}
-
-function scheduleFlush(delay = 800) {
-  if (flushTimer) clearTimeout(flushTimer);
-  flushTimer = setTimeout(() => void flush(), delay);
-}
-
-class SaveError extends Error {
+class SyncError extends Error {
   constructor(
     message: string,
     readonly status: number,
@@ -126,149 +132,360 @@ class SaveError extends Error {
   }
 }
 
-async function post(body: unknown, keepalive = false) {
-  const res = await fetch('/api/data', {
-    method: 'POST',
-    credentials: 'same-origin',
-    keepalive,
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (res.status === 401) {
-    window.location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
-    throw new SaveError('Signed out.', 401);
-  }
-  if (!res.ok) throw new SaveError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Saving failed (${res.status}).`, res.status);
+function toLogin() {
+  window.location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
 }
 
-/** Upload everything that differs from what the server last confirmed. */
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, { credentials: 'same-origin', ...init, headers: { accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers } });
+  if (res.status === 401) {
+    toLogin();
+    throw new SyncError('Signed out.', 401);
+  }
+  if (!res.ok) throw new SyncError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Request failed (${res.status}).`, res.status);
+  return (await res.json()) as T;
+}
+
+function seeVersion(v: number) {
+  if (v > latestVersion.value) latestVersion.value = v;
+}
+
+/* ----- Local persistence ----- */
+
+function record(): LocalRecord | null {
+  if (!currentUser) return null;
+  return { v: RECORD_VERSION, userId: currentUser.id, state: state.value, cursor, bases, pending: [...pending], pendingMeta, savedAt: Date.now() };
+}
+
+/** Save the record to IndexedDB (coalesced per microtask) and tell other tabs. */
+function persist() {
+  if (persistQueued || !currentUser) return;
+  persistQueued = true;
+  queueMicrotask(() => {
+    persistQueued = false;
+    const r = record();
+    if (!r) return;
+    lastSavedAt = r.savedAt;
+    persisting = idbPut(r.userId, r).then(() => {
+      persisting = null;
+      channel?.postMessage({ from: tabId, savedAt: r.savedAt });
+    });
+  });
+}
+
+function adopt(r: LocalRecord, user: SessionUser) {
+  adopting = true;
+  try {
+    cursor = r.cursor;
+    bases = r.bases ?? {};
+    pending.clear();
+    for (const id of r.pending ?? []) pending.add(id);
+    pendingMeta = !!r.pendingMeta;
+    lastSavedAt = r.savedAt;
+    known = snapshot(r.state);
+    state.value = withAccount(r.state, user);
+    known.meta = JSON.stringify(metaOf(state.value));
+    if (cursor != null) seeVersion(cursor);
+  } finally {
+    adopting = false;
+  }
+}
+
+/** Another tab saved: take its record if it's newer than ours. */
+async function adoptIfNewer() {
+  if (!currentUser) return;
+  const r = await idbGet<LocalRecord>(currentUser.id);
+  if (r?.v === RECORD_VERSION && r.savedAt > lastSavedAt) adopt(r, currentUser);
+}
+
+/** Apply server data without marking it as local edits. */
+function applyRemote(remote: Remote) {
+  adopting = true;
+  try {
+    let next = mergeRemote(state.value, remote, pending, pendingMeta, known);
+    if (remote.full) next = pruneBookkeeping(next);
+    state.value = currentUser ? withAccount(next, currentUser) : next;
+    if (!pendingMeta) known.meta = JSON.stringify(metaOf(state.value));
+  } finally {
+    adopting = false;
+  }
+  persist();
+}
+
+/* ----- Pull ----- */
+
+async function fullSync(first?: ServerPage) {
+  let page = first ?? (await request<ServerPage>('/api/data'));
+  const head = page;
+  const tasks: Task[] = [...page.tasks];
+  const versions = { ...page.versions };
+  while (page.next) {
+    page = await request<ServerPage>(`/api/data?after=${encodeURIComponent(page.next)}`);
+    tasks.push(...page.tasks);
+    Object.assign(versions, page.versions);
+  }
+  if (!head.exists) {
+    // A brand-new account (or one that never synced): upload everything this browser has.
+    for (const t of state.value.tasks) pending.add(t.id);
+    pendingMeta = true;
+    cursor = head.version;
+    seeVersion(head.version);
+    persist();
+    return;
+  }
+  bases = { ...versions };
+  applyRemote({ state: head.state ?? null, tasks, deleted: [], full: true });
+  cursor = head.version;
+  seeVersion(head.version);
+  persist();
+}
+
+async function pullNow() {
+  if (!currentUser) return;
+  lastPull = Date.now();
+  if (cursor == null) return fullSync();
+  const res = await request<ServerChanges>(`/api/data?since=${cursor}`);
+  if (res.user.id !== currentUser.id) {
+    // Signed in as someone else since this copy was saved: start over with the right account.
+    writeLastUser(res.user);
+    window.location.reload();
+    return;
+  }
+  seeVersion(res.version);
+  if ('unchanged' in res) return;
+  if ('reset' in res) return fullSync();
+  Object.assign(bases, res.versions);
+  applyRemote({ state: res.state, tasks: res.tasks, deleted: res.deleted, full: false });
+  for (const id of res.deleted) if (!pending.has(id)) delete bases[id];
+  cursor = res.version;
+  persist();
+}
+
+/** Fetch other devices' changes (deduplicated, and at most every 30 s unless forced). */
+function pull(force = false): Promise<void> {
+  if (!currentUser || !navigator.onLine) return Promise.resolve();
+  if (!force && Date.now() - lastPull < PULL_INTERVAL_MS) return Promise.resolve();
+  pulling ??= pullNow()
+    .then(() => {
+      if (syncStatus.value === 'offline') syncStatus.value = pending.size || pendingMeta ? 'saving' : 'saved';
+      loadError.value = null;
+    })
+    .catch((err: unknown) => {
+      if (!(err instanceof SyncError)) syncStatus.value = 'offline';
+    })
+    .finally(() => {
+      pulling = null;
+    });
+  return pulling;
+}
+
+/* ----- Push ----- */
+
+function scheduleFlush(delay = 800) {
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = setTimeout(() => void flush(), delay);
+}
+
+function withLock(fn: () => Promise<void>): Promise<void> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks || !currentUser) return fn();
+  return locks.request(`tm-upload:${currentUser.id}`, fn) as Promise<void>;
+}
+
+/** Upload the outbox. */
 async function flush() {
   flushTimer = null;
-  if (inflight || !synced) return;
-  const changes = diff(state.value);
-  if (!changes) {
-    setDirty(false);
-    syncStatus.value = 'saved';
+  if (!currentUser || cursor == null) return;
+  if (!navigator.onLine) {
+    syncStatus.value = 'offline';
     return;
   }
-  const hadError = syncStatus.value === 'error';
-  inflight = true;
-  syncStatus.value = 'saving';
-  let failed: Error | null = null;
-  try {
-    const ops: ({ kind: 'up'; task: Task } | { kind: 'del'; id: string })[] = [
-      ...changes.upserts.map((task) => ({ kind: 'up' as const, task })),
-      ...changes.deletes.map((id) => ({ kind: 'del' as const, id })),
-    ];
-    for (let i = 0; i < Math.max(ops.length, 1); i += CHUNK) {
-      const chunk = ops.slice(i, i + CHUNK);
-      const upserts = chunk.flatMap((o) => (o.kind === 'up' ? [o.task] : []));
-      const deletes = chunk.flatMap((o) => (o.kind === 'del' ? [o.id] : []));
-      const withMeta = i === 0 && changes.meta !== undefined;
-      await post({ upserts, deletes, ...(withMeta ? { state: changes.meta } : {}) });
-      for (const t of upserts) synced?.tasks.set(t.id, JSON.stringify(t));
-      for (const id of deletes) synced?.tasks.delete(id);
-      if (withMeta && synced) synced.meta = changes.metaJson;
-    }
-    retryMs = 0;
-  } catch (err) {
-    failed = err instanceof Error ? err : new Error('Saving failed.');
-  } finally {
-    inflight = false;
-  }
-  if (failed) {
-    const status = failed instanceof SaveError ? failed.status : 0;
-    if (status === 401) return;
-    if (status === 400 || status === 413) {
-      // The server refused the data itself; retrying won't help until the user changes something.
-      if (!hadError) toast(`Changes couldn’t be saved: ${failed.message}`, { kind: 'error' });
-      syncStatus.value = 'error';
+  await withLock(async () => {
+    if (persisting) await persisting;
+    await adoptIfNewer();
+    if (collectChanges(state.value, known, pending)) pendingMeta = true;
+    if (!pending.size && !pendingMeta) {
+      syncStatus.value = 'saved';
       return;
     }
-    syncStatus.value = status === 0 ? 'offline' : 'error';
-    retryMs = Math.min(Math.max(retryMs * 2, 3000), 60_000);
-    scheduleFlush(retryMs);
-    return;
-  }
-  serverRevision.value++;
-  if (diff(state.value)) scheduleFlush(300);
-  else {
-    setDirty(false);
-    syncStatus.value = 'saved';
-  }
+    const hadError = syncStatus.value === 'error';
+    syncStatus.value = 'saving';
+    let conflicts = 0;
+    try {
+      const uploads = buildUploads(state.value, pending, bases);
+      if (!uploads.length) uploads.push({ upserts: [], deletes: [], bases: {}, sent: new Map() });
+      for (const [i, up] of uploads.entries()) {
+        const metaJson = known.meta;
+        const withMeta = i === 0 && pendingMeta;
+        const res = await request<{ version: number; bumped: boolean; conflicts: { task: Task; version: number }[] }>('/api/data', {
+          method: 'POST',
+          body: JSON.stringify({ upserts: up.upserts, deletes: up.deletes, bases: up.bases, ...(withMeta ? { state: metaOf(state.value) } : {}) }),
+        });
+        seeVersion(res.version);
+        // Anything edited again while the request was in flight stays pending.
+        collectChanges(state.value, known, pending);
+        const lost = new Map(res.conflicts.map((c) => [c.task.id, c]));
+        for (const [id, json] of up.sent) {
+          // Edited (or re-created/deleted) again while the request was in flight: still pending.
+          if ((known.tasks.get(id) ?? '') !== json) continue;
+          if (!lost.has(id)) pending.delete(id);
+          if (json === '') delete bases[id];
+          else if (!lost.has(id) && res.bumped) bases[id] = res.version;
+        }
+        if (lost.size) {
+          conflicts += lost.size;
+          for (const c of lost.values()) {
+            pending.delete(c.task.id);
+            bases[c.task.id] = c.version;
+          }
+          applyRemote({ tasks: [...lost.values()].map((c) => c.task), deleted: [], full: false });
+        }
+        if (withMeta && known.meta === metaJson) pendingMeta = false;
+        // Nothing else was saved between our cursor and this save: our cursor can move past it.
+        if (res.bumped && cursor === res.version - 1) cursor = res.version;
+        persist();
+      }
+      retryMs = 0;
+      syncStatus.value = pending.size || pendingMeta ? 'saving' : 'saved';
+      if (conflicts) toast(`${conflicts === 1 ? 'A task was' : `${conflicts} tasks were`} changed on another device more recently. The newer version was kept.`);
+      if (pending.size || pendingMeta) scheduleFlush(300);
+    } catch (err) {
+      const status = err instanceof SyncError ? err.status : 0;
+      if (status === 401) return;
+      if (status === 400 || status === 413) {
+        // The server refused the data itself; retrying won't help until the user changes something.
+        if (!hadError) toast(`Changes couldn’t be saved: ${(err as Error).message}`, { kind: 'error' });
+        syncStatus.value = 'error';
+        return;
+      }
+      syncStatus.value = status === 0 ? 'offline' : 'error';
+      retryMs = Math.min(Math.max(retryMs * 2, 3000), 60_000);
+      scheduleFlush(retryMs);
+    }
+  });
 }
 
-async function fetchServerData(): Promise<ServerData> {
-  const res = await fetch('/api/data', { credentials: 'same-origin', headers: { accept: 'application/json' } });
-  if (res.status === 401) {
-    window.location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
-    throw new Error('Signed out.');
-  }
-  if (!res.ok) throw new Error(`Could not load your tasks (${res.status}).`);
-  return (await res.json()) as ServerData;
+/** Pull, then push. */
+async function syncNow(forcePull = false) {
+  await pull(forcePull);
+  scheduleFlush(0);
 }
 
-function fromServer(data: ServerData): AppState | null {
-  if (!data.state) return null;
-  return parseState(JSON.stringify({ ...data.state, tasks: data.tasks }));
-}
+/* ----- Boot ----- */
 
-/** Keep local edits that never reached the server, on top of the server's copy. */
-function mergeLocal(remote: AppState, local: AppState): AppState {
-  const byId = new Map(remote.tasks.map((t) => [t.id, t]));
-  for (const t of local.tasks) byId.set(t.id, t);
-  return { ...local, seq: Math.max(local.seq, remote.seq), tasks: [...byId.values()] };
-}
-
-function withAccount(s: AppState, user: SessionUser): AppState {
-  const name = user.name || user.email;
-  s.profile = { ...s.profile, id: SELF_ID, name, email: user.email };
-  const me = s.members.find((m) => m.id === SELF_ID);
-  if (me) {
-    me.name = name;
-    me.email = user.email;
-  }
-  // Empty the trash of anything older than 30 days.
-  const cutoff = Date.now() - TRASH_DAYS * DAY;
-  s.tasks = s.tasks.filter((t) => t.deletedAt == null || t.deletedAt > cutoff);
-  return s;
-}
-
-/** Connect to the server after starting offline, merging anything edited meanwhile. */
-async function reconnect() {
-  if (synced || !currentUser) return;
+function readLastUser(): SessionUser | null {
   try {
-    const data = await fetchServerData();
-    const remote = data.exists ? fromServer(data) : null;
-    synced = remote ? snapshotOf(remote) : { tasks: new Map(), meta: '' };
-    if (remote) state.value = withAccount(mergeLocal(remote, state.value), currentUser);
-    loadError.value = null;
-    scheduleFlush(0);
+    const u = JSON.parse(localStorage.getItem(LAST_USER_KEY) ?? 'null') as SessionUser | null;
+    return u && typeof u.id === 'string' ? u : null;
   } catch {
-    syncStatus.value = 'offline';
+    return null;
   }
 }
 
-/** Pick up changes made on another device when the user comes back to this tab. */
-async function refreshFromServer() {
-  if (!synced || !currentUser || inflight || flushTimer || Date.now() - lastRefresh < 15_000) return;
-  if (diff(state.value)) return;
-  lastRefresh = Date.now();
-  const before = state.value;
+function writeLastUser(u: SessionUser | null) {
   try {
-    const data = await fetchServerData();
-    const remote = data.exists ? fromServer(data) : null;
-    // Skip if the user edited something while we were fetching.
-    if (!remote || state.value !== before || !currentUser) return;
-    const snap = snapshotOf(remote);
-    const next = withAccount(remote, currentUser);
-    const same = JSON.stringify(metaOf(next)) === JSON.stringify(metaOf(before)) && next.tasks.length === before.tasks.length && before.tasks.every((t) => snap.tasks.get(t.id) === JSON.stringify(t));
-    if (same) return;
-    synced = snap;
-    state.value = next;
-    serverRevision.value++;
+    if (u) localStorage.setItem(LAST_USER_KEY, JSON.stringify(u));
+    else localStorage.removeItem(LAST_USER_KEY);
   } catch {
-    /* Stay on the local copy; the next save or focus will try again. */
+    /* ignore */
+  }
+}
+
+/** The local record, preferring an emergency journal written while the page was closing, if newer. */
+async function readLocal(userId: string): Promise<LocalRecord | null> {
+  const r = await idbGet<LocalRecord>(userId);
+  let journal: LocalRecord | null = null;
+  try {
+    journal = JSON.parse(localStorage.getItem(journalKey(userId)) ?? 'null') as LocalRecord | null;
+    localStorage.removeItem(journalKey(userId));
+  } catch {
+    /* ignore */
+  }
+  const best = journal?.v === RECORD_VERSION && (!r || journal.savedAt > r.savedAt) ? journal : r;
+  return best?.v === RECORD_VERSION ? best : null;
+}
+
+/** The pre-IndexedDB copy in localStorage, if any; removed once read. */
+function takeLegacyCopy(userId: string): { local: AppState | null; dirty: boolean } {
+  try {
+    const raw = localStorage.getItem(stateKey(userId)) ?? localStorage.getItem(LEGACY_STATE_KEY);
+    const dirty = localStorage.getItem(legacyDirtyKey(userId)) === '1';
+    for (const k of [stateKey(userId), LEGACY_STATE_KEY, legacyDirtyKey(userId)]) localStorage.removeItem(k);
+    return { local: parseState(raw), dirty };
+  } catch {
+    return { local: null, dirty: false };
+  }
+}
+
+function connect(user: SessionUser) {
+  currentUser = user;
+  writeLastUser(user);
+  if (typeof BroadcastChannel !== 'undefined') {
+    channel?.close();
+    channel = new BroadcastChannel(`tm:${user.id}`);
+    channel.onmessage = (e: MessageEvent<{ from: string; savedAt: number }>) => {
+      if (e.data.from !== tabId && e.data.savedAt > lastSavedAt) void adoptIfNewer();
+    };
+  }
+}
+
+/**
+ * Start the app: show the local copy at once when there is one (then sync in the background), otherwise load
+ * from the server. Returns false when the user isn't signed in. One request when nothing changed elsewhere.
+ */
+export async function startApp(): Promise<boolean> {
+  const last = readLastUser();
+  if (last) {
+    const r = await readLocal(last.id);
+    if (r) {
+      connect(last);
+      adopt(r, last);
+      void syncNow(true);
+      return true;
+    }
+  }
+  let first: ServerPage;
+  try {
+    first = await request<ServerPage>('/api/data');
+  } catch (err) {
+    if (err instanceof SyncError && err.status === 401) return false;
+    throw err instanceof SyncError ? err : new Error('Can’t reach the server.');
+  }
+  const user = first.user;
+  connect(user);
+  const saved = await readLocal(user.id);
+  if (saved) {
+    adopt(saved, user);
+    void syncNow(true);
+    return true;
+  }
+  // First time on this device (or the first run since the switch from localStorage).
+  const { local, dirty } = takeLegacyCopy(user.id);
+  adopting = true;
+  state.value = withAccount(local ?? (first.exists ? emptyState() : makeSeed({ id: SELF_ID, name: user.name || user.email, email: user.email, title: '' })), user);
+  adopting = false;
+  known = snapshot(state.value);
+  if (local && dirty && first.exists) {
+    // Edits made offline before the upgrade: keep them and upload them.
+    for (const t of local.tasks) pending.add(t.id);
+    pendingMeta = true;
+  }
+  if (!first.exists && local === null) known = { tasks: new Map(), meta: '' };
+  await fullSync(first);
+  scheduleFlush(0);
+  return true;
+}
+
+/** Flush what's pending, then remove this browser's copy (when everything was saved) and sign out. */
+export async function signOut() {
+  try {
+    await Promise.race([flush(), new Promise((r) => setTimeout(r, 3000))]);
+    if (currentUser && !pending.size && !pendingMeta) {
+      await idbDelete(currentUser.id);
+      writeLastUser(null);
+    }
+  } finally {
+    await baseSignOut();
   }
 }
 
@@ -276,102 +493,61 @@ async function refreshFromServer() {
 export async function deleteAccount() {
   const res = await fetch('/api/me', { method: 'DELETE', credentials: 'same-origin', headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not delete your account. Try again.');
-  const key = currentKey;
   const user = currentUser;
   // Stop saving before clearing, so nothing is written back.
-  currentKey = null;
   currentUser = null;
-  synced = null;
+  cursor = null;
   if (flushTimer) clearTimeout(flushTimer);
-  try {
-    if (key) localStorage.removeItem(key);
-    if (user) localStorage.removeItem(dirtyKey(user.id));
-  } catch {
-    /* Storage may be unavailable; the server data is already gone. */
+  channel?.close();
+  if (user) {
+    await idbDelete(user.id);
+    try {
+      for (const k of [journalKey(user.id), stateKey(user.id), legacyDirtyKey(user.id), LAST_USER_KEY]) localStorage.removeItem(k);
+    } catch {
+      /* Storage may be unavailable; the server data is already gone. */
+    }
   }
   window.location.href = '/';
-}
-
-/**
- * Load the signed-in user's data from the server. The first time an account is used, tasks
- * already saved in this browser (or sample data for a brand-new user) are uploaded.
- * Throws when the server can't be reached and there's no local copy to work from.
- */
-export async function initStore(user: SessionUser) {
-  const key = stateKey(user.id);
-  let raw = localStorage.getItem(key);
-  if (!raw) {
-    raw = localStorage.getItem(LEGACY_STATE_KEY);
-    if (raw) localStorage.removeItem(LEGACY_STATE_KEY);
-  }
-  const local = parseState(raw);
-  const dirty = localStorage.getItem(dirtyKey(user.id)) === '1';
-  const seed = () => makeSeed({ id: SELF_ID, name: user.name || user.email, email: user.email, title: '' });
-
-  let data: ServerData | null = null;
-  try {
-    data = await fetchServerData();
-  } catch (err) {
-    if (!local) throw err;
-  }
-
-  let s: AppState;
-  const remote = data?.exists ? fromServer(data) : null;
-  if (remote) {
-    synced = snapshotOf(remote);
-    s = dirty && local ? mergeLocal(remote, local) : remote;
-  } else if (data) {
-    // First sign-in with server storage (or an unreadable server copy): upload what this browser has.
-    synced = { tasks: new Map(), meta: '' };
-    if (raw && !local) loadError.value = 'Saved data could not be read, so sample data was loaded instead.';
-    s = local ?? seed();
-  } else {
-    synced = null;
-    s = local as AppState;
-    syncStatus.value = 'offline';
-    loadError.value = 'Can’t reach the server, so you’re working offline. Changes will sync when you reconnect.';
-  }
-
-  currentUser = user;
-  currentKey = key;
-  state.value = withAccount(s, user);
-  scheduleFlush(0);
 }
 
 if (typeof window !== 'undefined') {
   effect(() => {
     const value = state.value;
-    if (!currentKey) return;
+    if (!currentUser) return;
     try {
-      localStorage.setItem(currentKey, JSON.stringify(value));
       localStorage.setItem(THEME_KEY, value.settings.theme);
     } catch {
-      toast('Changes could not be saved on this device. Browser storage may be full.', { kind: 'error' });
+      /* ignore */
     }
-    setDirty(true);
-    if (synced) scheduleFlush();
+    if (adopting) return;
+    if (collectChanges(value, known, pending)) pendingMeta = true;
+    persist();
+    if (cursor != null) scheduleFlush();
   });
-  window.addEventListener('storage', (e) => {
-    if (currentKey && e.key === currentKey) {
-      const next = parseState(e.newValue);
-      if (next) state.value = next;
+  window.addEventListener('online', () => void syncNow(true));
+  window.addEventListener('pagehide', () => {
+    // An IndexedDB write may not finish while the page unloads; keep a synchronous copy until the next load.
+    if (!currentUser || (!persistQueued && !persisting)) return;
+    try {
+      const r = record();
+      if (r) localStorage.setItem(journalKey(r.userId), JSON.stringify(r));
+    } catch {
+      /* Too large for localStorage: the IndexedDB write usually completes anyway. */
     }
-  });
-  window.addEventListener('online', () => {
-    if (!synced) void reconnect();
-    else scheduleFlush(0);
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      if (!synced) void reconnect();
-      else void refreshFromServer();
-    } else if (synced && !inflight) {
-      // Leaving the page: send small pending changes now, in case the tab is closed.
-      const changes = diff(state.value);
-      if (!changes || changes.upserts.length + changes.deletes.length > 50) return;
-      const body = { upserts: changes.upserts, deletes: changes.deletes, ...(changes.meta !== undefined ? { state: changes.meta } : {}) };
-      if (JSON.stringify(body).length < 60_000) void post(body, true).catch(() => {});
+      void syncNow();
+      return;
     }
+    // Leaving the page: send small pending changes now, in case the tab is closed. The response can't be
+    // processed, so they stay pending; re-sending them later is a no-op on the server.
+    if (!currentUser || cursor == null || (!pending.size && !pendingMeta)) return;
+    collectChanges(state.value, known, pending);
+    const [up] = buildUploads(state.value, pending, bases, 50);
+    if (!up || pending.size > 50) return;
+    const body = JSON.stringify({ upserts: up.upserts, deletes: up.deletes, bases: up.bases, ...(pendingMeta ? { state: metaOf(state.value) } : {}) });
+    if (body.length < 60_000) void fetch('/api/data', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'content-type': 'application/json' }, body }).catch(() => {});
   });
 }
 

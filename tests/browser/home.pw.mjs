@@ -143,3 +143,70 @@ test('home and insights show figures from the server', async ({ page }) => {
   await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+async function addTask(page, title) {
+  await page.getByRole('button', { name: 'Add task' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+  await dialog.getByLabel('Task').fill(title);
+  await dialog.getByRole('button', { name: 'Add Task' }).click();
+}
+
+test('edits made offline survive a reload and upload when back online', async ({ page, context }) => {
+  const title = `Offline task ${Date.now()}`;
+  await page.goto('/login');
+  await signIn(page, `offline-${Date.now()}@example.com`);
+  await page.goto('/app/tasks');
+  await expect(page.getByRole('heading', { name: 'Tasks', level: 1 })).toBeVisible();
+  await context.setOffline(true);
+  await addTask(page, title);
+  // The page itself comes from the dev server, so reload while online but keep the API unreachable.
+  await context.setOffline(false);
+  await page.route('**/api/data**', (route) => route.abort());
+  await page.reload();
+  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+  // Back online: the queued task is uploaded.
+  await page.unroute('**/api/data**');
+  const uploaded = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && (r.request().postData() ?? '').includes(title) && r.ok());
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await uploaded;
+  const res = await page.request.get('/api/data');
+  expect(JSON.stringify(await res.json())).toContain(title);
+});
+
+test('another device gets only the changes, and page loads need one request when nothing changed', async ({ browser }) => {
+  const email = `devices-${Date.now()}@example.com`;
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  for (const p of [a, b]) {
+    await p.goto('/login');
+    await signIn(p, email);
+    await expect(p.getByRole('heading', { level: 1 })).toBeVisible();
+  }
+  // Settle: both devices have synced the sample workspace.
+  await b.waitForLoadState('networkidle');
+
+  const title = `From device A ${Date.now()}`;
+  const saved = a.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && (r.request().postData() ?? '').includes(title) && r.ok());
+  await addTask(a, title);
+  await saved;
+
+  const calls = [];
+  b.on('request', (r) => {
+    if (new URL(r.url()).pathname.startsWith('/api/')) calls.push(`${r.method()} ${new URL(r.url()).pathname}${new URL(r.url()).search}`);
+  });
+  const delta = b.waitForResponse((r) => r.url().includes('/api/data?since='));
+  await b.goto(`/app/tasks?q=${encodeURIComponent(title)}`);
+  const body = await (await delta).json();
+  expect(body.tasks.map((t) => t.title)).toContain(title);
+  expect(body.tasks.length).toBeLessThan(5);
+  await expect(b.getByRole('button', { name: title, exact: true })).toBeVisible();
+
+  // Nothing changed since: another page load is a single "unchanged" check, with no /api/me and no full load.
+  await b.waitForLoadState('networkidle');
+  calls.length = 0;
+  const check = b.waitForResponse((r) => r.url().includes('/api/data?since='));
+  await b.goto('/app/calendar');
+  expect((await (await check).json()).unchanged).toBe(true);
+  await b.waitForLoadState('networkidle');
+  expect(calls.filter((c) => c.includes('/api/data') || c.includes('/api/me'))).toEqual([expect.stringMatching(/^GET \/api\/data\?since=\d+$/)]);
+});

@@ -1,7 +1,7 @@
 import { Component, type ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { type PageKey, Shell } from './components/Shell';
-import { applyTheme, fetchMe, initStore, state } from './lib/store';
+import { applyTheme, startApp, state } from './lib/store';
 import { Button } from './ui/primitives';
 import { Calendar } from './views/Calendar';
 import { Home } from './views/Home';
@@ -46,13 +46,13 @@ export default function App({ page }: { page: PageKey }) {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
-    fetchMe()
-      .then(async (user) => {
-        if (!user) {
+    // One request at most: the local copy shows at once and syncs in the background.
+    startApp()
+      .then((signedIn) => {
+        if (!signedIn) {
           window.location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
           return;
         }
-        await initStore(user);
         applyTheme(state.value.settings.theme);
         setReady(true);
       })

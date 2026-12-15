@@ -281,7 +281,7 @@ export interface AnalyticsQuery {
   now: number;
 }
 
-export async function readAnalytics(d: D1Database, userId: string, q: AnalyticsQuery): Promise<Analytics> {
+export async function readAnalytics(d: D1Database, userId: string, q: AnalyticsQuery): Promise<Analytics & { version: number }> {
   const { tz, days, now } = q;
   const back = Math.max(2 * days, STREAK_WINDOW_DAYS) + 2;
   const segs = tzSegments(tz, now - back * DAY_MS, now + 2 * DAY_MS);
@@ -293,16 +293,18 @@ export async function readAnalytics(d: D1Database, userId: string, q: AnalyticsQ
   const streakFrom = dayStart(today - STREAK_WINDOW_DAYS + 1, segs);
   const sql = analyticsSql(segs);
 
-  const [completions, created, deadlines, events, active, occurrences] = await d.batch([
+  const [completions, created, deadlines, events, active, occurrences, sync] = await d.batch([
     d.prepare(sql.completions).bind(userId, from, until),
     d.prepare(sql.created).bind(userId, from, until),
     d.prepare(sql.deadlines).bind(userId, from, now, curFrom, today),
     d.prepare(sql.events).bind(userId, from, until, curFrom),
     d.prepare(sql.activeDays).bind(userId, streakFrom, until),
     d.prepare(sql.occurrences).bind(userId, from, until, curFrom),
+    // The sync version these figures reflect, so the client can reuse them until something changes.
+    d.prepare('SELECT version FROM sync_state WHERE user_id = ?').bind(userId),
   ]);
   const rows = <T>(r: D1Result | undefined) => (r?.results ?? []) as T[];
-  return buildAnalytics({
+  const built = buildAnalytics({
     tz,
     days,
     today,
@@ -313,6 +315,7 @@ export async function readAnalytics(d: D1Database, userId: string, q: AnalyticsQ
     activeDays: rows<{ day: number }>(active).map((r) => Number(r.day)),
     occurrences: rows<OccurrenceRow>(occurrences),
   });
+  return { ...built, version: Number(rows<{ version: number }>(sync)[0]?.version ?? 0) };
 }
 
 type Totals = { completed: number; withDue: number; onTime: number; cycleMs: number; cycleN: number };

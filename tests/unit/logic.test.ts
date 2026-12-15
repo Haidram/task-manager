@@ -3,7 +3,7 @@ import { DAY, dateKey } from '../../src/app/lib/dates';
 import { parseQuickAdd } from '../../src/app/lib/nlp';
 import { describeRecurrence, nextOccurrence } from '../../src/app/lib/recurrence';
 import { makeSeed } from '../../src/app/lib/seed';
-import { blockers, computeInsights, isOverdue, matchesFilter, EMPTY_FILTER, progress, sortTasks, suggestPlan, todayOverview, wouldCreateCycle } from '../../src/app/lib/tasks';
+import { blockers, computeInsights, isOverdue, localMomentum, matchesFilter, EMPTY_FILTER, progress, sortTasks, suggestPlan, todayOverview, wouldCreateCycle } from '../../src/app/lib/tasks';
 import { bucketSeries, change, dayToMs } from '../../src/app/lib/periods';
 import type { Task } from '../../src/app/lib/types';
 
@@ -192,5 +192,28 @@ describe('insight periods', () => {
     expect(change(0, 0)).toBe(0);
     expect(change(3, 0)).toBeNull();
     expect(change(null, 4)).toBeNull();
+  });
+});
+
+describe('home momentum (local)', () => {
+  const at = (d: number, h: number) => new Date(2026, 5, d, h).getTime();
+  test('7-day counts, previous week, on-time rate and streak; reopened and trashed tasks do not count', () => {
+    const base = { categoryId: null, estimateMin: null, plannedFor: null, allDay: false, completions: [], deletedAt: null };
+    const tasks = [
+      task({ ...base, id: 'a', status: 'done', completedAt: at(10, 8), dueAt: at(10, 12) }),
+      task({ ...base, id: 'b', status: 'done', completedAt: at(9, 8), dueAt: at(8, 12) }),
+      task({ ...base, id: 'c', status: 'done', completedAt: at(8, 8), dueAt: null }),
+      task({ ...base, id: 'prev', status: 'done', completedAt: at(2, 8), dueAt: null }),
+      task({ ...base, id: 'reopened', status: 'todo', completedAt: null, dueAt: null }),
+      task({ ...base, id: 'trashed', status: 'done', completedAt: at(10, 9), dueAt: null, deletedAt: at(10, 10) }),
+      // A perpetual log on the 7th extends the streak.
+      task({ ...base, id: 'habit', type: 'perpetual', status: 'todo', completedAt: null, dueAt: null, completions: [at(7, 7)] }),
+    ];
+    const m = localMomentum(tasks, NOW);
+    expect(m.days.map((d) => d.completed)).toEqual([0, 0, 0, 0, 1, 1, 1]);
+    expect(m.current).toBe(3);
+    expect(m.previous).toBe(1);
+    expect(m.onTimeRate).toBe(0.5);
+    expect(m.streak).toBe(4);
   });
 });
