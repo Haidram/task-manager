@@ -219,7 +219,7 @@ export function Settings() {
                 Export JSON
               </Button>
               <Button icon="refresh" onClick={() => setConfirm('reset')}>
-                Reset Sample Data
+                Load Sample Data
               </Button>
               <Button variant="danger" icon="trash" onClick={() => setConfirm('clear')}>
                 Delete All Tasks
@@ -230,9 +230,9 @@ export function Settings() {
       </div>
       <ConfirmDialog
         open={confirm === 'reset'}
-        title="Reset sample data?"
-        body="All tasks and notifications are replaced with fresh sample data. Connected mailboxes are not affected. You can undo right after."
-        confirmLabel="Reset Data"
+        title="Load sample data?"
+        body="All tasks and notifications are replaced with example tasks and team members, to try the app out. Connected mailboxes are not affected. You can undo right after."
+        confirmLabel="Load Sample Data"
         onConfirm={resetDemoData}
         onClose={() => setConfirm(null)}
       />

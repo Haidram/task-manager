@@ -54,6 +54,28 @@ interface Draft {
   reminder?: number | null;
 }
 
+/**
+ * What a new account starts with: no tasks, just the signed-in user, two neutral categories and a welcome note.
+ * Example data is opt-in (Settings → Load Sample Data, `makeSeed`).
+ */
+export function makeStarter(profile: Profile, now = Date.now()): AppState {
+  return {
+    version: 1,
+    seq: 0,
+    tasks: [],
+    categories: CATEGORIES.filter((c) => c.id === 'cat-work' || c.id === 'cat-personal'),
+    members: [{ id: SELF_ID, name: profile.name, email: profile.email }],
+    notifications: [
+      { id: uid(), kind: 'system', taskId: null, title: 'Welcome to Task Manager', body: 'Press ⌘K or Ctrl+K to open the command palette. Press ? for shortcuts.', createdAt: now, readAt: null },
+    ],
+    settings: DEFAULT_SETTINGS,
+    profile,
+    sentReminders: {},
+    sentOverdue: {},
+  };
+}
+
+/** Example workspace (tasks, team members, notifications), loaded only when the user asks for it in Settings. */
 export function makeSeed(profile: Profile, now = Date.now()): AppState {
   const today = startOfDay(now).getTime();
   const at = (days: number, hour?: number) => {

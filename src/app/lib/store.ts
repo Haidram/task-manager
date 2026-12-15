@@ -1,7 +1,7 @@
 import { computed, effect, signal } from '@preact/signals';
 import { DAY } from './dates';
 import { nextOccurrence } from './recurrence';
-import { DEFAULT_SETTINGS, makeSeed, uid } from './seed';
+import { DEFAULT_SETTINGS, makeSeed, makeStarter, uid } from './seed';
 import { blockers, isDone, live } from './tasks';
 import type { AppNotification, AppState, Category, Profile, Settings, Status, Task, ThemePref } from './types';
 import { SELF_ID } from './types';
@@ -476,7 +476,7 @@ export async function startApp(): Promise<boolean> {
   // First time on this device (or the first run since the switch from localStorage).
   const { local, dirty } = takeLegacyCopy(user.id);
   adopting = true;
-  state.value = withAccount(local ?? (first.exists ? emptyState() : makeSeed({ id: SELF_ID, name: user.name || user.email, email: user.email, title: '' })), user);
+  state.value = withAccount(local ?? (first.exists ? emptyState() : makeStarter({ id: SELF_ID, name: user.name || user.email, email: user.email, title: '' })), user);
   adopting = false;
   known = snapshot(state.value);
   if (local && dirty && first.exists) {
@@ -989,7 +989,7 @@ export function updateProfile(patch: Partial<Profile>) {
 export function resetDemoData() {
   const next = makeSeed(state.value.profile);
   next.settings = state.value.settings;
-  commit('Reset sample data', (d) => {
+  commit('Loaded sample data', (d) => {
     Object.assign(d, next);
   });
 }

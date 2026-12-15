@@ -24,6 +24,17 @@ test('signed-out visitors are sent to sign in, then into the app', async ({ page
   await expect(page.getByRole('heading', { name: 'Tasks', level: 1 })).toBeVisible();
 });
 
+test('a new account starts with no sample tasks', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page, `fresh-${Date.now()}@example.com`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const res = await page.request.get('/api/data');
+  const body = await res.json();
+  expect(body.tasks).toEqual([]);
+  expect(JSON.stringify(body)).not.toContain('Aisha');
+});
+
 test('quick add creates a task from natural language and undo removes it', async ({ page }) => {
   await page.goto('/login');
   // A fresh account per run: data persists in the local D1 between runs.
@@ -123,11 +134,18 @@ test('home and insights show figures from the server', async ({ page }) => {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/login');
   await signIn(page, `insights-${Date.now()}@example.com`);
+  // New accounts start empty; load the opt-in sample data so there are completed tasks to aggregate.
+  await page.goto('/app/settings');
+  await page.getByRole('button', { name: 'Load Sample Data' }).click();
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
+  await page.getByRole('dialog').getByRole('button', { name: 'Load Sample Data' }).click();
+  await saved;
+  await page.goto('/app');
   await expect(page.getByRole('heading', { name: 'Daily progress' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Workload' })).toBeVisible();
   await expect(page.getByText(/tasks completed/)).toBeVisible();
 
-  // The sample workspace has completed tasks, so the server returns non-empty aggregates.
+  // The sample data has completed tasks, so the server returns non-empty aggregates.
   const res = await page.request.get(`/api/analytics?days=30&tz=${encodeURIComponent('Asia/Kolkata')}`);
   expect(res.ok()).toBe(true);
   const data = await res.json();
@@ -145,7 +163,7 @@ test('home and insights show figures from the server', async ({ page }) => {
 });
 
 async function addTask(page, title) {
-  await page.getByRole('button', { name: 'Add task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill(title);
   await dialog.getByRole('button', { name: 'Add Task' }).click();
@@ -182,7 +200,7 @@ test('another device gets only the changes, and page loads need one request when
     await signIn(p, email);
     await expect(p.getByRole('heading', { level: 1 })).toBeVisible();
   }
-  // Settle: both devices have synced the sample workspace.
+  // Settle: both devices have synced the new (empty) workspace.
   await b.waitForLoadState('networkidle');
 
   const title = `From device A ${Date.now()}`;

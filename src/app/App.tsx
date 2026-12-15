@@ -33,7 +33,7 @@ class ErrorBoundary extends Component<{ children: ComponentChildren }, { error: 
     return (
       <div role="alert" class="mx-auto max-w-md py-24 text-center">
         <h1 class="text-xl font-semibold">Something went wrong</h1>
-        <p class="mt-2 text-sm text-secondary">Reload the page. If it keeps happening, reset the sample data in Settings.</p>
+        <p class="mt-2 text-sm text-secondary">Reload the page. If it keeps happening, export your data from Settings → Data, then use Delete All Tasks there.</p>
         <Button class="mt-4" onClick={() => window.location.reload()}>
           Reload Page
         </Button>
