@@ -35,6 +35,17 @@ test('a new account starts with no sample tasks', async ({ page }) => {
   expect(JSON.stringify(body)).not.toContain('Aisha');
 });
 
+test('settings can clear task history', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page, `history-${Date.now()}@example.com`);
+  await page.goto('/app/settings');
+  await page.getByRole('button', { name: 'Clear History' }).click();
+  const cleared = page.waitForResponse((r) => r.url().endsWith('/api/history') && r.request().method() === 'DELETE');
+  await page.getByRole('dialog').getByRole('button', { name: 'Clear History' }).click();
+  expect((await cleared).ok()).toBe(true);
+  await expect(page.getByText(/History (cleared|was already empty)/)).toBeVisible();
+});
+
 test('quick add creates a task from natural language and undo removes it', async ({ page }) => {
   await page.goto('/login');
   // A fresh account per run: data persists in the local D1 between runs.

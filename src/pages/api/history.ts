@@ -1,8 +1,9 @@
 import type { APIRoute } from 'astro';
 import { requireUser } from '../../server/auth';
 import { db, now } from '../../server/db';
-import { readHistory } from '../../server/history';
-import { error, json } from '../../server/http';
+import { clearHistory, readHistory } from '../../server/history';
+import { error, json, sameOrigin } from '../../server/http';
+import { LIMITS, rateLimit, tooManyRequests } from '../../server/ratelimit';
 
 export const prerender = false;
 
@@ -27,4 +28,14 @@ export const GET: APIRoute = async (ctx) => {
   if (!Number.isInteger(limit) || limit < 1 || limit > 5000) return error(400, 'limit must be between 1 and 5000.');
   if (task !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(task)) return error(400, 'Invalid task id.');
   return json(await readHistory(await db(), user.id, { since, until, limit, taskId: task }));
+};
+
+/** Clear the signed-in user's task history (Settings → Clear History). Tasks stay. */
+export const DELETE: APIRoute = async (ctx) => {
+  if (!sameOrigin(ctx)) return error(403, 'Cross-site request blocked.');
+  const user = await requireUser(ctx);
+  if (user instanceof Response) return user;
+  const wait = await rateLimit(`write:${user.id}`, LIMITS.write.limit, LIMITS.write.windowMs);
+  if (wait) return tooManyRequests(wait);
+  return json({ ok: true, ...(await clearHistory(await db(), user.id)) });
 };

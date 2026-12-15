@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, test } from "vitest";
 import { db } from "../../src/server/db";
-import { readHistory, TRASH_RETENTION_MS } from "../../src/server/history";
+import { clearHistory, readHistory, TRASH_RETENTION_MS } from "../../src/server/history";
 import { runMaintenance } from "../../src/server/maintenance";
 import {
 	loadUserData,
@@ -331,5 +331,47 @@ describe("reading history", () => {
 		expect(
 			(await readHistory(d1, "h1", { since: 0, until: 1, limit: 100 })).events,
 		).toEqual([]);
+	});
+});
+
+describe("clear history", () => {
+	test("deletes only this user's events and occurrences, keeps tasks, and bumps the sync version", async () => {
+		const count = (table: string, u: string) =>
+			(
+				sqlite
+					.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`)
+					.get(u) as { n: number }
+			).n;
+		const version = (u: string) =>
+			(
+				sqlite
+					.prepare("SELECT version FROM sync_state WHERE user_id = ?")
+					.get(u) as { version: number }
+			).version;
+		await save("h4", {
+			upserts: [
+				task("h4-a", { status: "done", completedAt: Date.now() }),
+				task("h4-b", { dueAt: 5000 }),
+			],
+		});
+		sqlite
+			.prepare(
+				"INSERT INTO task_occurrences (user_id, series_id, occurrence_at, task_id, due_at, completed_at) VALUES ('h4', 'h4-a', 1, 'h4-a', NULL, 1)",
+			)
+			.run();
+		const others = count("task_events", "h1");
+		const tasks = count("tasks", "h4");
+		const v = version("h4");
+		expect(count("task_events", "h4")).toBeGreaterThan(0);
+
+		const r = await clearHistory(d1, "h4");
+		expect(r.events).toBeGreaterThan(0);
+		expect(r.occurrences).toBe(1);
+		expect(r.version).toBe(v + 1);
+		expect(count("task_events", "h4")).toBe(0);
+		expect(count("task_occurrences", "h4")).toBe(0);
+		expect(count("tasks", "h4")).toBe(tasks);
+		expect(count("task_events", "h1")).toBe(others);
+		expect(await clearHistory(d1, "h4")).toMatchObject({ events: 0, occurrences: 0 });
 	});
 });

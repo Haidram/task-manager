@@ -303,3 +303,26 @@ export async function readHistory(d: D1Database, userId: string, q: HistoryQuery
   ]);
   return { events: events?.results ?? [], occurrences: occurrences?.results ?? [] };
 }
+
+/**
+ * Delete all of a user's task history and occurrences (Settings → Clear History). Tasks are untouched. The sync
+ * version goes up in the same transaction, so every device's cached Insights figures are recomputed.
+ * Costs one write per deleted row (both tables are WITHOUT ROWID with no secondary index) plus one.
+ */
+export async function clearHistory(d: D1Database, userId: string): Promise<{ events: number; occurrences: number; version: number }> {
+  const [events, occurrences, bump] = await d.batch([
+    d.prepare('DELETE FROM task_events WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM task_occurrences WHERE user_id = ?').bind(userId),
+    d
+      .prepare(
+        `INSERT INTO sync_state (user_id, version, task_count, pruned_version) VALUES (?1, 1, 0, 0)
+         ON CONFLICT (user_id) DO UPDATE SET version = version + 1 RETURNING version`,
+      )
+      .bind(userId),
+  ]);
+  return {
+    events: Number(events?.meta?.changes ?? 0),
+    occurrences: Number(occurrences?.meta?.changes ?? 0),
+    version: Number((bump?.results?.[0] as { version?: number } | undefined)?.version ?? 0),
+  };
+}

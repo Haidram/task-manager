@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { IntegrationsSection } from '../components/Integrations';
 import { SelectField } from '../components/TaskEditor';
 import { formatDuration } from '../lib/dates';
-import { clearAllTasks, commit, createCategory, resetDemoData, state, toast, updateSettings } from '../lib/store';
+import { clearAllTasks, clearHistory, commit, createCategory, resetDemoData, state, toast, updateSettings } from '../lib/store';
 import type { CategoryColor, ThemePref } from '../lib/types';
 import { Icon, type IconName } from '../ui/icons';
 import { Button, CATEGORY_DOT, Card, ConfirmDialog, IconButton, PageHeader, Switch } from '../ui/primitives';
@@ -38,7 +38,7 @@ function Section({ id, title, description, children }: { id: string; title: stri
 
 export function Settings() {
   const s = state.value;
-  const [confirm, setConfirm] = useState<'reset' | 'clear' | null>(null);
+  const [confirm, setConfirm] = useState<'reset' | 'clear' | 'history' | null>(null);
   const [newCat, setNewCat] = useState('');
   const perm = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
 
@@ -221,6 +221,9 @@ export function Settings() {
               <Button icon="refresh" onClick={() => setConfirm('reset')}>
                 Load Sample Data
               </Button>
+              <Button variant="danger" icon="trash" onClick={() => setConfirm('history')}>
+                Clear History
+              </Button>
               <Button variant="danger" icon="trash" onClick={() => setConfirm('clear')}>
                 Delete All Tasks
               </Button>
@@ -234,6 +237,18 @@ export function Settings() {
         body="All tasks and notifications are replaced with example tasks and team members, to try the app out. Connected mailboxes are not affected. You can undo right after."
         confirmLabel="Load Sample Data"
         onConfirm={resetDemoData}
+        onClose={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={confirm === 'history'}
+        title="Clear task history?"
+        body="Insights starts over: reschedules, reopens, recurring-task consistency and the streak history are deleted from your account on every device. Your tasks are not affected. This can’t be undone."
+        confirmLabel="Clear History"
+        onConfirm={() => {
+          clearHistory()
+            .then((n) => toast(n ? `History cleared (${n.toLocaleString()} record${n === 1 ? '' : 's'})` : 'History was already empty'))
+            .catch((err: unknown) => toast(err instanceof Error ? err.message : 'Could not clear history. Try again.', { kind: 'error' }));
+        }}
         onClose={() => setConfirm(null)}
       />
       <ConfirmDialog

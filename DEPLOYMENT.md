@@ -23,8 +23,8 @@ tokens can only be decrypted with the key that encrypted them.
 ## 1. Check the release locally
 
 ```powershell
-npm run verify:site                 # type check, lint, 101 unit tests, production build
-npm run test:browser                # 10 end-to-end tests against the local dev server and local D1
+npm run verify:site                 # type check, lint, 102 unit tests, production build
+npm run test:browser                # 12 end-to-end tests against the local dev server and local D1
 npm run measure                     # optional: D1 rows read/written per operation, migration cost, bytes per table (tests/measure/results-*.json)
 ```
 

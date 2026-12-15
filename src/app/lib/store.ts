@@ -994,6 +994,17 @@ export function resetDemoData() {
   });
 }
 
+/**
+ * Delete this account's task history on the server (Insights' reschedules, reopens, recurring consistency and
+ * streak history). Tasks are untouched. Returns how many records were removed.
+ */
+export async function clearHistory(): Promise<number> {
+  const res = await request<{ events: number; occurrences: number; version: number }>('/api/history', { method: 'DELETE' });
+  // A newer version makes Insights drop its cached figures.
+  seeVersion(res.version);
+  return res.events + res.occurrences;
+}
+
 export function clearAllTasks() {
   commit('Removed all tasks', (d) => {
     d.tasks = [];

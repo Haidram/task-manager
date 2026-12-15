@@ -77,6 +77,9 @@ deleted in an earlier request, and a hard FK would make the whole save fail.
   with at most 400 days and 5000 rows per request (page by passing the oldest `at` as the next `until`).
 - **Undo cancellation** is matched in JavaScript against one read of the last 5 minutes of events, not by a
   correlated subquery per new event.
+- **Clear history:** Settings → Data → Clear History calls `DELETE /api/history` (`clearHistory()`), which deletes
+  all of the user's events and occurrences in one batch and bumps the sync version, so every device's cached
+  Insights figures are recomputed. Tasks are untouched. Cost: 1 write per deleted row.
 - **Retention:** history and occurrences older than 400 days are deleted by the daily job, one seventh of the users
   per day, by primary-key range.
 
@@ -446,6 +449,7 @@ The phase-5 figure of about 380 MB was too low. It used about 80 bytes per event
   - **Sync:** stale offline edits can't resurrect permanently deleted tasks, and undo and Trash still work.
   - **Analytics:** Home and Insights use the same streak and completion rules, checked by a test.
   - **Privacy:** backup retention corrected, and caches scoped per account.
+  - **New accounts start empty;** sample data is opt-in (Settings → Load Sample Data). **Clear History** button.
   - **Measurement:** migration cost (`tests/measure/migration.test.ts`), bytes per table
     (`tests/measure/storage.test.ts`), and a recalculated capacity model.
 - Phase 4:
