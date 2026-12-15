@@ -48,6 +48,8 @@ export interface Task {
   /** Log of completions for perpetual tasks. */
   completions: number[];
   source: string | null;
+  /** Id of the first task of a recurring series; set on the instances created when one is completed. */
+  seriesId?: string;
 }
 
 export interface Category {

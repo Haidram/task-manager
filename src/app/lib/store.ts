@@ -524,6 +524,8 @@ function finishTask(d: AppState, t: Task) {
     d.tasks.push({
       ...structuredClone(t),
       id: uid(),
+      // Links every instance of a recurring task, for occurrence history.
+      seriesId: t.seriesId ?? t.id,
       seq: d.seq,
       status: 'todo',
       dueAt: nextDue,

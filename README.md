@@ -77,7 +77,7 @@ Changing `ENCRYPTION_KEY` later makes stored mailbox tokens unreadable, so every
 
 - `src/server/` — auth and sessions, OAuth (arctic), D1 access, token encryption, Gmail/Outlook sync
 - `src/pages/api/` — API routes (session, OAuth, integrations, inbox)
-- `migrations/` — D1 schema (also applied automatically on first request)
+- `migrations/` — versioned D1 schema; pending files are applied automatically on first request (see `IMPLEMENTATION.md`)
 - `src/app/lib/` — data model, store (persistence, undo, actions), parsing, recurrence, planning
 - `src/app/components/`, `src/app/views/`, `src/app/ui/` — Preact UI
 - `src/pages/` — Astro routes; `/app/*` pages mount the app island

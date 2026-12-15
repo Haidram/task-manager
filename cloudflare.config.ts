@@ -1,9 +1,13 @@
-import { bindings, defineConfig } from 'cf/config';
+import { bindings, defineConfig, triggers } from 'cf/config';
 
 export default defineConfig({
   worker: {
     name: 'task-tracker-application',
     compatibilityDate: '2026-09-23',
+    // Astro's handler plus a scheduled() handler for maintenance (trash purge after 30 days).
+    entrypoint: './src/worker.ts',
+    // Daily at 03:17 UTC.
+    triggers: [triggers.scheduled({ schedule: '17 3 * * *' })],
     env: {
       // Users, sessions, connected mailboxes and imported inbox items.
       DB: bindings.d1({ name: 'task-manager' }),

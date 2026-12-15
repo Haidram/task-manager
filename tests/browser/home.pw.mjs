@@ -26,7 +26,8 @@ test('signed-out visitors are sent to sign in, then into the app', async ({ page
 
 test('quick add creates a task from natural language and undo removes it', async ({ page }) => {
   await page.goto('/login');
-  await signIn(page);
+  // A fresh account per run: data persists in the local D1 between runs.
+  await signIn(page, `quickadd-${Date.now()}@example.com`);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada');
 
   await page.getByRole('button', { name: 'Add task' }).click();

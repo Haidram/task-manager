@@ -180,7 +180,7 @@ describe('task storage', () => {
     if (typeof r === 'object') {
       expect(r.upserts.map((u) => u.id)).toEqual(['abc_1']);
       expect(r.deletes).toEqual(['old-1']);
-      expect(r.state).toBe('{"seq":1}');
+      expect(r.state).toEqual({ seq: 1 });
     }
   });
 

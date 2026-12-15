@@ -108,6 +108,12 @@ export async function destroySession(ctx: APIContext): Promise<void> {
 export async function deleteUser(userId: string): Promise<void> {
   const d = await db();
   await d.batch([
+    // Subtasks and dependencies cascade from tasks.
+    d.prepare('DELETE FROM tasks WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM task_events WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM task_occurrences WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM categories WHERE user_id = ?').bind(userId),
+    d.prepare('DELETE FROM user_preferences WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM user_tasks WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM user_state WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM inbox_items WHERE user_id = ?').bind(userId),
