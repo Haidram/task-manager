@@ -117,3 +117,29 @@ test('tasks are saved to the account and load on a fresh browser', async ({ brow
   await expect(fresh.getByRole('button', { name: title, exact: true })).toBeVisible();
   await second.close();
 });
+
+test('home and insights show figures from the server', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/login');
+  await signIn(page, `insights-${Date.now()}@example.com`);
+  await expect(page.getByRole('heading', { name: 'Daily progress' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workload' })).toBeVisible();
+  await expect(page.getByText(/tasks completed/)).toBeVisible();
+
+  // The sample workspace has completed tasks, so the server returns non-empty aggregates.
+  const res = await page.request.get(`/api/analytics?days=30&tz=${encodeURIComponent('Asia/Kolkata')}`);
+  expect(res.ok()).toBe(true);
+  const data = await res.json();
+  expect(data.series).toHaveLength(60);
+  expect(data.current.completed).toBeGreaterThan(0);
+  expect((await page.request.get('/api/analytics?tz=Not/AZone')).status()).toBe(400);
+
+  await page.goto('/app/insights');
+  await expect(page.getByRole('heading', { name: 'Created vs. completed' })).toBeVisible();
+  await expect(page.getByText('Deadline adherence')).toBeVisible();
+  await page.getByRole('radio', { name: '1 year' }).click();
+  await expect(page.getByRole('radio', { name: 'Monthly' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

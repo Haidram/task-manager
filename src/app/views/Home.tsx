@@ -1,10 +1,12 @@
 import { useState } from 'preact/hooks';
 import { ParsePreview, parsedToDraft } from '../components/QuickAdd';
 import { TaskRow } from '../components/TaskItems';
-import { DAY, addDays, dateKey, formatDateLong, relativeDay, startOfDay } from '../lib/dates';
+import { useAnalytics } from '../lib/analytics';
+import { DAY, addDays, dateKey, formatDateLong, formatDuration, formatWeekday, relativeDay, startOfDay } from '../lib/dates';
 import { parseQuickAdd } from '../lib/nlp';
+import { change } from '../lib/periods';
 import { createTask, liveTasks, rescheduleTo, state } from '../lib/store';
-import { computeInsights, deadline, isDone, isOverdue, sortTasks } from '../lib/tasks';
+import { deadline, isDone, sortTasks, todayOverview } from '../lib/tasks';
 import { planOpen } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
 import { Button, Card, CardHeader, EmptyState } from '../ui/primitives';
@@ -19,24 +21,22 @@ export function Home() {
   const s = state.value;
   const now = Date.now();
   const tasks = liveTasks.value;
-  const open = tasks.filter((t) => !isDone(t));
-  const overdue = sortTasks(open.filter((t) => isOverdue(t, now)), 'due');
+  const today = todayOverview(tasks, now, s.settings.dailyCapacityMin);
+  const overdue = sortTasks(today.overdue, 'due');
   const todayKey = dateKey(now);
-  const dueToday = open.filter((t) => t.dueAt != null && dateKey(t.dueAt) === todayKey && !isOverdue(t, now));
   const planned = sortTasks(
     tasks.filter((t) => t.plannedFor === todayKey),
     'priority',
   );
-  const inProgress = open.filter((t) => t.status === 'in_progress');
   const weekEnd = startOfDay(now).getTime() + 8 * DAY;
   const upcoming = sortTasks(
-    open.filter((t) => {
+    tasks.filter((t) => {
       const d = deadline(t);
-      return d != null && d >= now && d < weekEnd;
+      return !isDone(t) && d != null && d >= now && d < weekEnd;
     }),
     'due',
   ).slice(0, 12);
-  const insights = computeInsights(tasks, 7, now, s.settings.weekStart);
+  const week = useAnalytics(7).data;
   const firstName = s.profile.name.split(' ')[0];
 
   // Group upcoming by day.
@@ -63,10 +63,10 @@ export function Home() {
       <InlineQuickAdd />
 
       <div class="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Due today" value={dueToday.length} href="/app/tasks?due=today" icon="clock" tone="bg-warning-soft text-warning" />
+        <Stat label="Due today" value={today.dueToday.length} href="/app/tasks?due=today" icon="clock" tone="bg-warning-soft text-warning" />
         <Stat label="Overdue" value={overdue.length} href="/app/tasks?due=overdue" icon="alert" tone="bg-danger-soft text-danger" />
-        <Stat label="In progress" value={inProgress.length} href="/app/tasks?status=in_progress" icon="play" tone="bg-info-soft text-info" />
-        <Stat label="Done this week" value={insights.completedThisWeek} href="/app/insights" icon="check" tone="bg-accent-soft text-accent" />
+        <Stat label="Completed today" value={today.doneToday.length} href="/app/tasks?status=done&sort=updated" icon="check" tone="bg-accent-soft text-accent" />
+        <Stat label={`Pending · ${today.inProgress} in progress`} value={today.pending} href="/app/tasks" icon="play" tone="bg-info-soft text-info" />
       </div>
 
       <div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -141,6 +141,9 @@ export function Home() {
         </div>
 
         <div class="space-y-6">
+          <DailyProgress today={today} streak={week?.streak.current ?? null} />
+          <Workload today={today} />
+
           <Card class="overflow-hidden">
             <CardHeader eyebrow="Needs attention" title={`Overdue (${overdue.length})`} />
             {overdue.length === 0 ? (
@@ -179,27 +182,7 @@ export function Home() {
                 </a>
               }
             />
-            <div class="px-5 py-5">
-              <div class="flex h-24 items-end gap-2" aria-hidden="true">
-                {insights.perDay.map((d, i) => {
-                  const max = Math.max(1, ...insights.perDay.map((x) => x.completed));
-                  return (
-                    <div key={d.key} class="flex flex-1 flex-col items-center gap-1">
-                      <div class={`w-full rounded-[7px] ${i === insights.perDay.length - 1 ? 'bg-brand' : 'bg-accent-soft'}`} style={{ height: `${Math.max(6, (d.completed / max) * 80)}px` }} />
-                    </div>
-                  );
-                })}
-              </div>
-              <p class="mt-4 text-sm text-secondary">
-                <span class="font-bold text-ink tabular-nums">{insights.completedCount}</span> tasks completed in the last 7 days.
-                {insights.onTimeRate != null && (
-                  <>
-                    {' '}
-                    <span class="font-bold text-ink tabular-nums">{Math.round(insights.onTimeRate * 100)}%</span> on time.
-                  </>
-                )}
-              </p>
-            </div>
+            <Momentum data={week} />
           </Card>
         </div>
       </div>
@@ -259,5 +242,157 @@ function InlineQuickAdd() {
         </div>
       )}
     </form>
+  );
+}
+
+type Overview = ReturnType<typeof todayOverview>;
+
+function DailyProgress({ today, streak }: { today: Overview; streak: number | null }) {
+  const { done, total, ratio } = today.progress;
+  const percent = ratio == null ? 0 : Math.round(ratio * 100);
+  return (
+    <Card>
+      <CardHeader eyebrow="Today" title="Daily progress" />
+      <div class="px-5 py-5">
+        <div class="flex items-baseline justify-between gap-3">
+          <p class="text-[34px] leading-none font-bold tracking-[-0.03em] tabular-nums">{total ? `${percent}%` : '—'}</p>
+          <p class="text-sm text-secondary tabular-nums">{total ? `${done} of ${total} done` : 'Nothing scheduled today'}</p>
+        </div>
+        <div class="mt-3 h-2 overflow-hidden rounded-full bg-hover" role="progressbar" aria-label="Today’s tasks completed" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+          <div class="h-full rounded-full bg-brand transition-[width] duration-300" style={{ width: `${percent}%` }} />
+        </div>
+        <dl class="mt-4 grid grid-cols-3 gap-3 text-sm">
+          <Fact label="Remaining" value={String(today.remaining.length)} />
+          <Fact label="Habit logs" value={String(today.loggedToday)} />
+          <Fact label="Streak" value={streak == null ? '—' : `${streak} day${streak === 1 ? '' : 's'}`} />
+        </dl>
+      </div>
+    </Card>
+  );
+}
+
+function Workload({ today }: { today: Overview }) {
+  const c = today.capacity;
+  const cap = Math.max(1, c.capacityMin);
+  const used = c.doneMin + c.scheduledMin;
+  const scale = Math.max(cap, ...today.week.map((d) => d.minutes));
+  const pct = (m: number) => `${Math.min(100, (m / Math.max(cap, used)) * 100)}%`;
+  const over = c.overMin > 0;
+  return (
+    <Card>
+      <CardHeader
+        eyebrow="Capacity"
+        title="Workload"
+        action={
+          <a href="/app/settings" class="text-sm font-semibold text-accent underline-offset-4 hover:underline">
+            {formatDuration(c.capacityMin)}/day
+          </a>
+        }
+      />
+      <div class="px-5 py-5">
+        <p class="text-sm text-secondary">
+          {over ? (
+            <span class="font-semibold text-danger">{formatDuration(c.overMin)} over capacity</span>
+          ) : (
+            <>
+              <span class="font-bold text-ink tabular-nums">{formatDuration(c.availableMin)}</span> available today
+            </>
+          )}
+        </p>
+        <div class="mt-3 flex h-2 overflow-hidden rounded-full bg-hover" role="img" aria-label={`Today: ${formatDuration(c.doneMin)} done and ${formatDuration(c.scheduledMin)} still scheduled, of ${formatDuration(c.capacityMin)} capacity.`}>
+          <div class="h-full bg-brand" style={{ width: pct(c.doneMin) }} />
+          <div class={`h-full opacity-60 ${over ? 'bg-danger' : 'bg-accent'}`} style={{ width: pct(c.scheduledMin) }} />
+        </div>
+        <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-secondary">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="size-2 rounded-full bg-brand" aria-hidden="true" />
+            Done {formatDuration(c.doneMin)}
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class={`size-2 rounded-full opacity-60 ${over ? 'bg-danger' : 'bg-accent'}`} aria-hidden="true" />
+            Scheduled {formatDuration(c.scheduledMin)}
+          </span>
+        </div>
+        {c.unestimated > 0 && (
+          <p class="mt-2 text-xs text-mute">
+            {c.unestimated} task{c.unestimated === 1 ? '' : 's'} without an estimate count as 30m.
+          </p>
+        )}
+
+        <p class="mt-5 mb-2 text-xs font-semibold text-secondary">Next 7 days</p>
+        <div class="relative flex h-16 items-end gap-2">
+          <div class="pointer-events-none absolute inset-x-0 border-t border-dashed border-mute" style={{ bottom: `${(cap / scale) * 100}%` }} aria-hidden="true" />
+          {today.week.map((d, i) => (
+            <span
+              key={d.key}
+              class={`block flex-1 rounded-[5px] ${d.minutes > c.capacityMin ? 'bg-danger/70' : i === 0 ? 'bg-brand' : 'bg-accent-soft'}`}
+              style={{ height: `${Math.max(6, (d.minutes / scale) * 100)}%` }}
+              title={`${relativeDay(d.date)}: ${formatDuration(d.minutes)}, ${d.count} task${d.count === 1 ? '' : 's'}`}
+            />
+          ))}
+        </div>
+        <ul class="mt-1 flex gap-2" aria-label="Scheduled work for the next 7 days">
+          {today.week.map((d) => (
+            <li key={d.key} class="flex-1 text-center text-[11px] text-mute">
+              <span aria-hidden="true">{formatWeekday(d.date, 'narrow')}</span>
+              <span class="sr-only">
+                {relativeDay(d.date)}: {formatDuration(d.minutes)} scheduled{d.minutes > c.capacityMin ? ', over capacity' : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
+  );
+}
+
+function Momentum({ data }: { data: ReturnType<typeof useAnalytics>['data'] }) {
+  if (!data) {
+    return (
+      <div class="px-5 py-5" aria-busy="true">
+        <div class="h-24 animate-pulse rounded-md bg-hover motion-reduce:animate-none" />
+        <p class="mt-4 text-sm text-mute">Loading your week…</p>
+      </div>
+    );
+  }
+  const days = data.series.slice(-7);
+  const max = Math.max(1, ...days.map((d) => d.completed));
+  const delta = change(data.current.completed, data.previous.completed);
+  return (
+    <div class="px-5 py-5">
+      <div class="flex h-24 items-end gap-2" role="img" aria-label={`Tasks completed per day over the last 7 days: ${days.map((d) => d.completed).join(', ')}.`}>
+        {days.map((d, i) => (
+          <div key={d.day} class="flex flex-1 flex-col items-center gap-1">
+            <div class={`w-full rounded-[7px] ${i === days.length - 1 ? 'bg-brand' : 'bg-accent-soft'}`} style={{ height: `${Math.max(6, (d.completed / max) * 80)}px` }} />
+          </div>
+        ))}
+      </div>
+      <p class="mt-4 text-sm text-secondary">
+        <span class="font-bold text-ink tabular-nums">{data.current.completed}</span> tasks completed
+        {delta != null && delta !== 0 && (
+          <span class={delta > 0 ? 'text-accent' : 'text-danger'}>
+            {' '}
+            ({delta > 0 ? '+' : '−'}
+            {Math.abs(Math.round(delta * 100))}% vs. the week before)
+          </span>
+        )}
+        .
+        {data.current.onTimeRate != null && (
+          <>
+            {' '}
+            <span class="font-bold text-ink tabular-nums">{Math.round(data.current.onTimeRate * 100)}%</span> on time.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div class="min-w-0">
+      <dt class="truncate text-xs text-mute">{label}</dt>
+      <dd class="mt-0.5 font-semibold tabular-nums">{value}</dd>
+    </div>
   );
 }

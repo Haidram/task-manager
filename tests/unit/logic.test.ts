@@ -3,7 +3,8 @@ import { DAY, dateKey } from '../../src/app/lib/dates';
 import { parseQuickAdd } from '../../src/app/lib/nlp';
 import { describeRecurrence, nextOccurrence } from '../../src/app/lib/recurrence';
 import { makeSeed } from '../../src/app/lib/seed';
-import { blockers, computeInsights, isOverdue, matchesFilter, EMPTY_FILTER, progress, sortTasks, suggestPlan, wouldCreateCycle } from '../../src/app/lib/tasks';
+import { blockers, computeInsights, isOverdue, matchesFilter, EMPTY_FILTER, progress, sortTasks, suggestPlan, todayOverview, wouldCreateCycle } from '../../src/app/lib/tasks';
+import { bucketSeries, change, dayToMs } from '../../src/app/lib/periods';
 import type { Task } from '../../src/app/lib/types';
 
 // Wednesday 10 June 2026, 09:00 local time.
@@ -126,5 +127,70 @@ describe('task rules', () => {
     expect(r.perDay).toHaveLength(30);
     expect(r.completedCount).toBe(r.perDay.reduce((a, d) => a + d.completed, 0));
     expect(r.onTimeRate).not.toBeNull();
+  });
+});
+
+describe('home overview', () => {
+  const at = (d: number, h: number) => new Date(2026, 5, d, h).getTime();
+  const base = { categoryId: null, priority: 'medium' as const, estimateMin: null, plannedFor: null, dueAt: null, allDay: false, completedAt: null, completions: [] };
+
+  test('progress, capacity and 7-day workload', () => {
+    const tasks = [
+      task({ ...base, id: 'done-today', status: 'done', completedAt: at(10, 8), estimateMin: 60 }),
+      task({ ...base, id: 'done-yesterday', status: 'done', completedAt: at(9, 17) }),
+      task({ ...base, id: 'due-today', dueAt: at(10, 15), estimateMin: 90 }),
+      task({ ...base, id: 'overdue', dueAt: at(8, 12) }), // carries over to today, 30m default
+      task({ ...base, id: 'planned-today', plannedFor: '2026-06-10', dueAt: at(14, 9), estimateMin: 45 }),
+      task({ ...base, id: 'planned-tomorrow', plannedFor: '2026-06-11', dueAt: at(10, 18), estimateMin: 120 }),
+      task({ ...base, id: 'due-friday', dueAt: at(12, 9), estimateMin: 200 }),
+      task({ ...base, id: 'unscheduled' }),
+      task({ ...base, id: 'trashed', dueAt: at(10, 9), deletedAt: at(9, 9) }),
+      task({ ...base, id: 'habit', type: 'perpetual', dueAt: at(9, 9), completions: [at(10, 7), at(10, 8), at(9, 7)] }),
+    ];
+    const o = todayOverview(tasks, NOW, 240);
+    expect(o.doneToday.map((t) => t.id)).toEqual(['done-today']);
+    expect(o.loggedToday).toBe(2);
+    expect(o.overdue.map((t) => t.id)).toEqual(['overdue']);
+    expect(o.dueToday.map((t) => t.id).sort()).toEqual(['due-today', 'planned-tomorrow']);
+    expect(o.remaining.map((t) => t.id).sort()).toEqual(['due-today', 'overdue', 'planned-today']);
+    expect(o.progress).toEqual({ done: 1, total: 4, ratio: 0.25 });
+    expect(o.capacity).toEqual({ capacityMin: 240, scheduledMin: 165, doneMin: 60, availableMin: 15, overMin: 0, unestimated: 1 });
+    expect(o.week.map((d) => d.minutes)).toEqual([225, 120, 200, 0, 0, 0, 0]);
+    expect(o.week.map((d) => d.count)).toEqual([3, 1, 1, 0, 0, 0, 0]);
+    expect(o.pending).toBe(6);
+    expect(todayOverview(tasks, NOW, 120).capacity).toMatchObject({ availableMin: 0, overMin: 105 });
+  });
+
+  test('a reopened task is pending again, not done', () => {
+    const o = todayOverview([task({ ...base, id: 'r', status: 'todo', completedAt: null, plannedFor: '2026-06-10' })], NOW, 360);
+    expect(o.progress).toEqual({ done: 0, total: 1, ratio: 0 });
+  });
+});
+
+describe('insight periods', () => {
+  const day = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d) / DAY;
+  test('server day numbers map to local midnights', () => {
+    expect(dateKey(dayToMs(day(2026, 3, 8)))).toBe('2026-03-08');
+    expect(new Date(dayToMs(day(2026, 3, 8))).getHours()).toBe(0);
+  });
+
+  test('daily series groups into weeks and months', () => {
+    // Mon 1 June … Sun 14 June 2026, one completion a day, created on the 1st only.
+    const series = Array.from({ length: 14 }, (_, i) => ({ day: day(2026, 6, 1) + i, created: i === 0 ? 5 : 0, completed: 1 }));
+    const weeks = bucketSeries(series, day(2026, 6, 1), 'week', 1, dateKey);
+    expect(weeks.map((b) => [b.label, b.completed, b.created])).toEqual([
+      ['2026-06-01', 7, 5],
+      ['2026-06-08', 7, 0],
+    ]);
+    const sundayWeeks = bucketSeries(series, day(2026, 6, 1), 'week', 0, dateKey);
+    expect(sundayWeeks.map((b) => b.completed)).toEqual([6, 7, 1]);
+    expect(bucketSeries(series, day(2026, 6, 8), 'month', 1, dateKey).map((b) => [b.label, b.completed])).toEqual([['2026-06-01', 7]]);
+  });
+
+  test('change against the previous period', () => {
+    expect(change(15, 10)).toBeCloseTo(0.5);
+    expect(change(0, 0)).toBe(0);
+    expect(change(3, 0)).toBeNull();
+    expect(change(null, 4)).toBeNull();
   });
 });

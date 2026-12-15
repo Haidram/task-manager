@@ -43,6 +43,7 @@ Rule: every new migration must be safe to run twice and must not drop or rewrite
 | `task_events` | **history**: one row per meaningful change, `(user_id, at, task_id, type)` + `from_value`/`to_value` | 0005 |
 | `task_occurrences` | one row per completed occurrence of a repeating task, keyed by series + occurrence time | 0005 |
 | index `tasks_trashed` | partial index on `deleted_at` (trashed tasks only) for the purge job | 0005 |
+| indexes `tasks_user_created`, `tasks_user_completed`, `tasks_user_due` | `(user_id, time)` range indexes for analytics; the last two are partial (non-null only) | 0006 |
 
 `category_id` and `depends_on_id` are soft references (no FK): the client can briefly reference a category or task
 deleted in an earlier request, and a hard FK would make the whole save fail.
@@ -73,6 +74,43 @@ deleted in an earlier request, and a hard FK would make the whole save fail.
 - **API:** `GET /api/history?since&until&task&limit` returns the user's events and occurrences, newest first,
   with at most 400 days and 5000 rows per request.
 
+## Home and Insights analytics
+
+- **API:** `GET /api/analytics?days=1..365&tz=<IANA zone>` (`src/server/analytics.ts`). It runs one batch of 6 grouped
+  queries over the current period and the previous period of the same length, and returns compact JSON: a daily
+  series, a current and previous summary, category and priority breakdowns, weekdays, best days, streaks, recurring
+  series and the trend.
+- **Sources:** no analytics tables.
+  - `tasks` gives created, final completion (`status = 'done'` + `completed_at`), deadlines, category and priority.
+  - `task_events` gives reschedules, postponements and reopens.
+  - `task_occurrences` gives recurring and perpetual completions.
+  - Trashed tasks are excluded.
+- **Reopened tasks:** a reopened task isn't `done`, so it doesn't count; completing it again counts once, on the new
+  day. Reopens are reported separately.
+- **Time zones:** the server builds the UTC offsets in force over the range, including DST changes, from the
+  browser's IANA zone, and buckets in SQL with `(ms + CASE offset) / DAY`. The tests check SQL against JavaScript
+  for UTC, India, New York and Lord Howe.
+- **Index use:** every query is a `(user_id, time)` range scan. A test asserts the query plan never scans `tasks`.
+  `task_occurrences` is read by user prefix, which is small.
+- **Definitions:**
+  - Completion rate = share of tasks whose deadline passed in the period that are done.
+  - Adherence = share of those done by the deadline. All-day deadlines last until the end of the local day.
+  - On-time rate = share of completed tasks with deadlines that were done in time.
+  - Avg completion time = time from created to completed.
+  - Consistency = recurring instances due in the period that were completed on schedule.
+  - Streak = consecutive local days with any completion. Today doesn't break it, and the window is 365 days.
+  - Trend = least-squares slope of daily completions.
+- **Client:**
+  - `src/app/lib/analytics.ts` (`useAnalytics`) caches results per range and refetches 1.5 s after
+    `serverRevision` changes, which happens on a landed save or a cross-device refresh.
+  - Pure helpers live in `src/app/lib/periods.ts`.
+  - Home's live widgets (today's overview, overdue/upcoming, progress, workload versus `daily_capacity_min`, the
+    7-day load) come from `todayOverview()` over the D1-synced store, so they update instantly. Streak and weekly
+    momentum come from the server.
+- **Known limits:**
+  - A recurring task left undone for several periods counts as one missed instance, because only one instance exists.
+  - Tasks created in a workspace's first upload have `created_at`, but no `created` event. Analytics use the column.
+
 ## Free-tier choices
 
 - New tables are `WITHOUT ROWID`, so each row write is one write.
@@ -97,6 +135,13 @@ deleted in an earlier request, and a hard FK would make the whole save fail.
   - Cron Trigger for the 30-day trash purge and session cleanup.
   - `/api/history`, `seriesId` on spawned recurring instances, and pruning of reminder bookkeeping.
   - Tests: `tests/unit/history.test.ts`.
+- Phase 4:
+  - Home and Insights connected to D1 aggregates (`/api/analytics`), plus migration `0006` indexes.
+  - Time-zone and DST-correct day bucketing, and comparison with the previous period.
+  - Tests:
+    - `tests/unit/analytics.test.ts` covers SQL aggregates, time zones, reopen handling, isolation and query plans.
+    - `logic.test.ts` covers today's overview and period bucketing.
+    - The browser test covers Home and Insights.
 
 ## Pending (later phases)
 
@@ -106,22 +151,25 @@ deleted in an earlier request, and a hard FK would make the whole save fail.
   A `daily_plans` table only if per-day notes or commitments are added.
 - **Server-side reminder delivery** (email/push) needs a delivery channel. The cron would then scan reminder times,
   which needs an index.
-- Analytics UI on top of `/api/history`. Consider event retention if storage ever matters.
+- Consider event retention if storage ever matters. Calendar still reads the synced store directly; it could show
+  daily load against capacity using `todayOverview`'s logic.
 - Incremental sync via `tasks.synced_at` (needs an index on `tasks(user_id, synced_at)`). Today each refresh reads
   all of a user's rows.
 - Move notifications/members out of `user_state` if they need querying.
 - Drop `user_tasks` after production data has been verified (destructive; needs sign-off).
-- Production: apply migrations `0004`–`0005` (or let the runtime runner do it); the cron trigger deploys with the Worker.
+- Production: apply migrations `0004`–`0006` (or let the runtime runner do it); the cron trigger deploys with the Worker.
 
 ## Key files
 
-- `migrations/0001_init.sql` … `0005_history.sql`
+- `migrations/0001_init.sql` … `0006_analytics_indexes.sql`
 - `cloudflare.config.ts` (entrypoint, cron), `src/worker.ts`
 - `src/server/db.ts`: connection plus migration runner
 - `src/server/userdata.ts`: validation, row mapping, load/save (+ history), legacy migration
 - `src/server/history.ts`: event and occurrence derivation, undo cancellation, trash purge, history queries
 - `src/server/maintenance.ts`: daily cron job
+- `src/server/analytics.ts`, `src/pages/api/analytics.ts`: Home/Insights aggregates
+- `src/app/lib/analytics.ts`, `src/app/lib/periods.ts`, `todayOverview()` in `src/app/lib/tasks.ts`
 - `src/server/auth.ts`: sessions, users, account deletion
 - `src/pages/api/data.ts`, `src/pages/api/history.ts`
-- `src/app/lib/store.ts`: client sync and actions (only change: `seriesId` on spawned recurring instances)
+- `src/app/lib/store.ts`: client sync and actions (`seriesId` on spawned recurring instances, plus the `serverRevision` signal)
 - `tests/unit/storage.test.ts`, `tests/unit/history.test.ts`, `tests/unit/stubs/d1.ts`

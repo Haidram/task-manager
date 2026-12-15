@@ -59,6 +59,8 @@ let currentUser: SessionUser | null = null;
 
 export type SyncStatus = 'saved' | 'saving' | 'offline' | 'error';
 export const syncStatus = signal<SyncStatus>('saved');
+/** Bumped whenever the server's copy changes (a save landed, or another device's edits were loaded). */
+export const serverRevision = signal(0);
 
 type Meta = Omit<AppState, 'tasks'>;
 interface ServerData {
@@ -188,6 +190,7 @@ async function flush() {
     scheduleFlush(retryMs);
     return;
   }
+  serverRevision.value++;
   if (diff(state.value)) scheduleFlush(300);
   else {
     setDirty(false);
@@ -263,6 +266,7 @@ async function refreshFromServer() {
     if (same) return;
     synced = snap;
     state.value = next;
+    serverRevision.value++;
   } catch {
     /* Stay on the local copy; the next save or focus will try again. */
   }

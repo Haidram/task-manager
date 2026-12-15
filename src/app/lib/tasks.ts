@@ -1,4 +1,4 @@
-import { DAY, dateKey, endOfDay, startOfDay, startOfWeek } from './dates';
+import { addDays, DAY, dateKey, endOfDay, startOfDay, startOfWeek } from './dates';
 import type { Priority, Status, Task } from './types';
 import { PRIORITY_RANK } from './types';
 
@@ -231,5 +231,68 @@ export function computeInsights(tasks: Task[], days: number, now = Date.now(), w
     completedThisWeek: all.filter((t) => t.completedAt != null && t.completedAt >= weekStartTs && isDone(t)).length,
     byWeekday,
     completed,
+  };
+}
+
+/** Minutes a task is expected to take; tasks without an estimate count as 30, as in Plan My Day. */
+export const taskMinutes = (t: Task) => t.estimateMin ?? 30;
+
+/**
+ * The local day an open one-time task's work falls on: the day it's planned for, else its due day.
+ * Anything planned or due before today carries over to today. null = unscheduled, done or perpetual.
+ */
+export function workDay(t: Task, todayKey: string): string | null {
+  if (!live(t) || isDone(t) || t.type === 'perpetual') return null;
+  const key = t.plannedFor ?? (t.dueAt != null ? dateKey(t.dueAt) : null);
+  if (key == null) return null;
+  return key < todayKey ? todayKey : key;
+}
+
+/** Today's overview for Home: progress, capacity and the next 7 days of workload. */
+export function todayOverview(tasks: Task[], now: number, capacityMin: number) {
+  const todayKey = dateKey(now);
+  const all = tasks.filter(live);
+  const open = all.filter((t) => !isDone(t));
+  const overdue = open.filter((t) => isOverdue(t, now));
+  const dueToday = open.filter((t) => t.type !== 'perpetual' && t.dueAt != null && dateKey(t.dueAt) === todayKey && !isOverdue(t, now));
+  const doneToday = all.filter((t) => isDone(t) && t.completedAt != null && dateKey(t.completedAt) === todayKey);
+  const loggedToday = all.reduce((n, t) => n + (t.type === 'perpetual' ? t.completions.filter((c) => dateKey(c) === todayKey).length : 0), 0);
+  const remaining = open.filter((t) => workDay(t, todayKey) === todayKey);
+  const scheduledMin = remaining.reduce((a, t) => a + taskMinutes(t), 0);
+  const doneMin = doneToday.reduce((a, t) => a + taskMinutes(t), 0);
+  const total = doneToday.length + remaining.length;
+
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(startOfDay(now), i).getTime();
+    return { key: dateKey(date), date, minutes: 0, count: 0 };
+  });
+  const byKey = new Map(week.map((d) => [d.key, d]));
+  for (const t of open) {
+    const d = byKey.get(workDay(t, todayKey) ?? '');
+    if (!d) continue;
+    d.minutes += taskMinutes(t);
+    d.count++;
+  }
+  const today = week[0];
+  if (today) today.minutes += doneMin;
+
+  return {
+    overdue,
+    dueToday,
+    doneToday,
+    loggedToday,
+    remaining,
+    pending: open.filter((t) => t.type !== 'perpetual').length,
+    inProgress: open.filter((t) => t.status === 'in_progress').length,
+    progress: { done: doneToday.length, total, ratio: total ? doneToday.length / total : null },
+    capacity: {
+      capacityMin,
+      scheduledMin,
+      doneMin,
+      availableMin: Math.max(0, capacityMin - scheduledMin - doneMin),
+      overMin: Math.max(0, scheduledMin + doneMin - capacityMin),
+      unestimated: remaining.filter((t) => t.estimateMin == null).length,
+    },
+    week,
   };
 }
