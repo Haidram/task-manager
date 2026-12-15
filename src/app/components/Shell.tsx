@@ -244,18 +244,7 @@ function SidebarContent({ page, collapsed, onNavigate }: { page: PageKey; collap
 }
 
 export function Logo({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" class="shrink-0">
-      <defs>
-        <linearGradient id="tm-logo" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#34d399" />
-          <stop offset="1" stop-color="#0f8a57" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill="url(#tm-logo)" />
-      <path d="M9.5 16.5l4.2 4.2 8.8-9.2" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  );
+  return <img src="/logo.svg" width={size} height={size} alt="" class="shrink-0" />;
 }
 
 function MobileDrawer({ page }: { page: PageKey }) {
