@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { userScopedKey } from './session';
 import { toast } from './store';
 
 export type MailProvider = 'google' | 'microsoft';
@@ -73,13 +74,55 @@ export async function loadAccounts() {
   }
 }
 
+/* ----- Badge cache: the sidebar count is fetched at most every BADGE_TTL_MS per tab, per account. ----- */
+
+const BADGE_TTL_MS = 2 * 60 * 1000;
+/** Minimum gap between automatic syncs when the Inbox page opens (the server skips fresher mailboxes anyway). */
+const AUTO_SYNC_MS = 2 * 60 * 1000;
+
+function readStamp<T>(prefix: string): { at: number; v: T } | null {
+  const k = userScopedKey(prefix);
+  try {
+    return k ? (JSON.parse(sessionStorage.getItem(k) ?? 'null') as { at: number; v: T } | null) : null;
+  } catch {
+    return null;
+  }
+}
+function writeStamp(prefix: string, v: unknown) {
+  const k = userScopedKey(prefix);
+  try {
+    if (k) sessionStorage.setItem(k, JSON.stringify({ at: Date.now(), v }));
+  } catch {
+    /* storage unavailable: just no caching */
+  }
+}
+function setNewCount(n: number) {
+  counts.value = { ...counts.value, new: n };
+  writeStamp('tm:inbox-badge', n);
+}
+
+/** The sidebar badge: a counts-only request, cached briefly in sessionStorage. */
+export async function loadBadge() {
+  const cached = readStamp<number>('tm:inbox-badge');
+  if (cached && Date.now() - cached.at < BADGE_TTL_MS && typeof cached.v === 'number') {
+    counts.value = { ...counts.value, new: cached.v };
+    return;
+  }
+  try {
+    const data = await api<{ counts: { new: number } }>('/api/inbox?counts=1');
+    setNewCount(data.counts.new);
+  } catch {
+    /* The badge is optional; the Inbox page shows errors. */
+  }
+}
+
 export async function loadInbox(status: ItemStatus = 'new') {
   inboxLoading.value = true;
   inboxError.value = null;
   try {
-    const data = await api<{ items: InboxItem[]; counts: Record<ItemStatus, number> }>(`/api/inbox?status=${status}`);
+    const data = await api<{ items: InboxItem[]; counts: { new: number } }>(`/api/inbox?status=${status}`);
     items.value = data.items;
-    counts.value = data.counts;
+    setNewCount(data.counts.new);
   } catch (err) {
     inboxError.value = err instanceof Error ? err.message : 'Could not load the inbox.';
   } finally {
@@ -87,17 +130,36 @@ export async function loadInbox(status: ItemStatus = 'new') {
   }
 }
 
-/** Fetch new mail. Without force, the server skips mailboxes synced in the last 2 minutes. */
-export async function syncInbox(opts: { force?: boolean; status?: ItemStatus; quiet?: boolean } = {}) {
+/** Rounds of a resumable sync per click/page open. Each round stays within the server's subrequest budget. */
+const MAX_SYNC_ROUNDS = 4;
+
+/**
+ * Fetch new mail. Without force, the server skips mailboxes synced in the last 2 minutes, and an automatic sync on
+ * page open isn't sent at all within 2 minutes of the last one in this tab. When the server stops early (`more`),
+ * the next round continues; only the first round is forced, so finished mailboxes aren't fetched again.
+ */
+export async function syncInbox(opts: { force?: boolean; status?: ItemStatus; quiet?: boolean; auto?: boolean } = {}) {
   if (syncing.value) return;
+  const last = readStamp<null>('tm:inbox-synced');
+  if (opts.auto && last && Date.now() - last.at < AUTO_SYNC_MS) return;
   syncing.value = true;
   try {
-    const res = await api<{ synced: number; added: number; errors: { email: string; error: string }[] }>('/api/inbox/sync', {
-      method: 'POST',
-      body: JSON.stringify({ force: !!opts.force }),
-    });
-    for (const e of res.errors) toast(`${e.email}: ${e.error}`, { kind: 'error' });
-    if (!opts.quiet && res.synced > 0 && !res.errors.length) toast(res.added ? `${res.added} new message${res.added === 1 ? '' : 's'} imported` : 'Inbox is up to date');
+    let added = 0;
+    let synced = 0;
+    let errors = 0;
+    for (let round = 0; round < MAX_SYNC_ROUNDS; round++) {
+      const res = await api<{ synced: number; added: number; more?: boolean; errors: { email: string; error: string }[] }>('/api/inbox/sync', {
+        method: 'POST',
+        body: JSON.stringify({ force: !!opts.force && round === 0 }),
+      });
+      for (const e of res.errors) toast(`${e.email}: ${e.error}`, { kind: 'error' });
+      added += res.added;
+      synced += res.synced;
+      errors += res.errors.length;
+      if (!res.more) break;
+    }
+    writeStamp('tm:inbox-synced', null);
+    if (!opts.quiet && synced > 0 && !errors) toast(added ? `${added} new message${added === 1 ? '' : 's'} imported` : 'Inbox is up to date');
     await Promise.all([loadInbox(opts.status ?? 'new'), loadAccounts()]);
   } catch (err) {
     if (!opts.quiet) toast(err instanceof Error ? err.message : 'Sync failed. Try again.', { kind: 'error' });
@@ -113,11 +175,12 @@ export async function setItemStatus(id: string, status: ItemStatus, taskId: stri
   const item = before.find((i) => i.id === id);
   items.value = before.filter((i) => i.id !== id);
   if (item) counts.value = { ...beforeCounts, [item.status]: Math.max(0, beforeCounts[item.status] - 1), [status]: beforeCounts[status] + 1 };
+  writeStamp('tm:inbox-badge', counts.value.new);
   try {
     await api(`/api/inbox/${id}`, { method: 'PATCH', body: JSON.stringify({ status, taskId }) });
   } catch (err) {
     items.value = before;
-    counts.value = beforeCounts;
+    setNewCount(beforeCounts.new);
     toast(err instanceof Error ? err.message : 'Could not update the item.', { kind: 'error' });
   }
 }

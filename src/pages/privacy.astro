@@ -45,7 +45,7 @@ const updated = 'December 15, 2026';
       <ul>
         <li><strong>Task history.</strong> We record when a task is created, completed, reopened, rescheduled, re-prioritised, moved to Trash or deleted, with the old and new value (for example the previous due date). Task titles and descriptions aren’t part of the history. It powers Insights, and actions you undo within a few minutes are removed from it.</li>
         <li><strong>Sync records.</strong> To sync between your devices we keep a version number for your workspace and, for 90 days, the IDs of tasks you permanently deleted, so your other devices remove them too.</li>
-        <li><strong>Copy in your browser.</strong> Your browser keeps a copy of your workspace (in IndexedDB) so the app opens quickly and works offline. Edits made offline are saved there and uploaded when you’re back online. Logging out removes this copy once everything has been saved; deleting your account removes it straight away.</li>
+        <li><strong>Copy in your browser.</strong> Your browser keeps a copy of your workspace (in IndexedDB) so the app opens quickly and works offline. Edits made offline are saved there and uploaded when you’re back online. Logging out removes this copy once everything has been saved; deleting your account removes it straight away. The browser also keeps a few short-lived figures (your Insights numbers and the Inbox count) in session storage, which is cleared when you close the tab.</li>
       </ul>
 
       <h2>How we use Google and Microsoft data</h2>
@@ -76,7 +76,7 @@ const updated = 'December 15, 2026';
         <li>Mailbox access and imported email: until you disconnect the mailbox or delete your account.</li>
         <li>Sessions: removed when you sign out; expired ones are deleted by a daily cleanup.</li>
         <li>Security counters: deleted within 24 hours by the same daily cleanup.</li>
-        <li>Backups: our database provider keeps point-in-time recovery data for up to 30 days, so deleted data can remain there for up to 30 days before it’s gone for good. It’s only used to recover from a failure.</li>
+        <li>Backups: our database provider keeps point-in-time recovery data for 7 days (30 days if we move to a paid plan). Before an update we may also take a backup copy of the database, which we store encrypted and delete within 30 days. So deleted data can remain in backups for up to 30 days before it’s gone for good. Backups are only used to recover from a failure.</li>
       </ul>
 
       <h2>Your choices</h2>

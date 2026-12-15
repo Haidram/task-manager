@@ -38,7 +38,7 @@ export function Inbox() {
       history.replaceState(null, '', url);
     }
     void loadAccounts();
-    void loadInbox('new').then(() => syncInbox({ quiet: true }));
+    void loadInbox('new').then(() => syncInbox({ quiet: true, auto: connected !== 'google' && connected !== 'microsoft' }));
   }, []);
 
   const changeTab = (t: ItemStatus) => {

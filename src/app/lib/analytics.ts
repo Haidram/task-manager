@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Analytics } from '../../server/analytics';
 import { dateKey } from './dates';
+import { userScopedKey } from './session';
 import { latestVersion } from './store';
 
 export type { Analytics, Breakdown, PeriodSummary } from '../../server/analytics';
@@ -22,16 +23,19 @@ interface Cached {
   tz: string;
 }
 
-const memory = new Map<number, Cached>();
-const storageKey = (days: number) => `tm:analytics:${days}`;
+/** Keyed by account and range, so another account signed in later in the same tab never sees these figures. */
+const memory = new Map<string, Cached>();
+const storageKey = (days: number) => userScopedKey(`tm:analytics:${days}`);
 
 /** Cached figures (this tab, or this browser session across page loads). */
 function cached(days: number): Cached | null {
-  const hit = memory.get(days);
+  const key = storageKey(days);
+  if (!key) return null;
+  const hit = memory.get(key);
   if (hit) return hit;
   try {
-    const c = JSON.parse(sessionStorage.getItem(storageKey(days)) ?? 'null') as Cached | null;
-    if (c) memory.set(days, c);
+    const c = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Cached | null;
+    if (c) memory.set(key, c);
     return c;
   } catch {
     return null;
@@ -39,9 +43,11 @@ function cached(days: number): Cached | null {
 }
 
 function store(days: number, c: Cached) {
-  memory.set(days, c);
+  const key = storageKey(days);
+  if (!key) return;
+  memory.set(key, c);
   try {
-    sessionStorage.setItem(storageKey(days), JSON.stringify(c));
+    sessionStorage.setItem(key, JSON.stringify(c));
   } catch {
     /* Storage full or unavailable: the in-memory copy still works. */
   }

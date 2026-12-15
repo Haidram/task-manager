@@ -311,13 +311,14 @@ async function flush() {
     const hadError = syncStatus.value === 'error';
     syncStatus.value = 'saving';
     let conflicts = 0;
+    let removed = 0;
     try {
       const uploads = buildUploads(state.value, pending, bases);
       if (!uploads.length) uploads.push({ upserts: [], deletes: [], bases: {}, sent: new Map() });
       for (const [i, up] of uploads.entries()) {
         const metaJson = known.meta;
         const withMeta = i === 0 && pendingMeta;
-        const res = await request<{ version: number; bumped: boolean; conflicts: { task: Task; version: number }[] }>('/api/data', {
+        const res = await request<{ version: number; bumped: boolean; conflicts: { task: Task; version: number }[]; gone?: string[] }>('/api/data', {
           method: 'POST',
           body: JSON.stringify({ upserts: up.upserts, deletes: up.deletes, bases: up.bases, ...(withMeta ? { state: metaOf(state.value) } : {}) }),
         });
@@ -325,12 +326,24 @@ async function flush() {
         // Anything edited again while the request was in flight stays pending.
         collectChanges(state.value, known, pending);
         const lost = new Map(res.conflicts.map((c) => [c.task.id, c]));
+        const gone = new Set(res.gone ?? []);
         for (const [id, json] of up.sent) {
+          // A saved delete: the server copy is gone, so a re-created copy (undo) must upload without a base.
+          if (json === '') delete bases[id];
           // Edited (or re-created/deleted) again while the request was in flight: still pending.
           if ((known.tasks.get(id) ?? '') !== json) continue;
           if (!lost.has(id)) pending.delete(id);
           if (json === '') delete bases[id];
           else if (!lost.has(id) && res.bumped) bases[id] = res.version;
+        }
+        if (gone.size) {
+          // Edited here while another device permanently deleted them: the delete stands.
+          removed += gone.size;
+          for (const id of gone) {
+            pending.delete(id);
+            delete bases[id];
+          }
+          applyRemote({ tasks: [], deleted: [...gone], full: false });
         }
         if (lost.size) {
           conflicts += lost.size;
@@ -347,6 +360,7 @@ async function flush() {
       }
       retryMs = 0;
       syncStatus.value = pending.size || pendingMeta ? 'saving' : 'saved';
+      if (removed) toast(`${removed === 1 ? 'A task you edited was' : `${removed} tasks you edited were`} permanently deleted on another device, so the edit wasn’t saved.`);
       if (conflicts) toast(`${conflicts === 1 ? 'A task was' : `${conflicts} tasks were`} changed on another device more recently. The newer version was kept.`);
       if (pending.size || pendingMeta) scheduleFlush(300);
     } catch (err) {

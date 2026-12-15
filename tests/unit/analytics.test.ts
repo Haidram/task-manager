@@ -543,3 +543,43 @@ describe("pure helpers", () => {
 		expect(a.series).toHaveLength(14);
 	});
 });
+
+describe("Home and Insights agree", () => {
+	test("localMomentum (Home, browser-side) matches the server aggregates for the same 7 days and time zone", async () => {
+		const { localMomentum } = await import("../../src/app/lib/tasks");
+		sqlite
+			.prepare(
+				"INSERT INTO users (id, email, name, created_at) VALUES ('hx', 'hx@example.com', 'hx', 0)",
+			)
+			.run();
+		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+		const now = Date.now();
+		const D = DAY_MS;
+		const tasks = [
+			task("h1", done(now - 1 * D, { dueAt: now - 2 * D })), // late
+			task("h2", done(now - 2 * D, { dueAt: now })), // on time
+			task("h3", done(now - 3 * D, { recurrence: { freq: "daily", interval: 1 }, dueAt: now - 3 * D, seriesId: "h3" })),
+			task("h4", done(now - 9 * D)), // previous week
+			task("h5", done(now - 4 * D, { deletedAt: now })), // trashed: ignored by both
+			task("h6", {
+				type: "perpetual",
+				completions: [now - 5 * D, now - 6 * D],
+				updatedAt: now,
+			}),
+			task("h7", { status: "todo", dueAt: now - D }),
+			task("h8", { type: "perpetual", completions: [now - 7 * D], deletedAt: now, updatedAt: now }), // trashed log
+		];
+		// Created first, then completed/logged, so history and occurrences are recorded as in the app.
+		await save("hx", { state: { seq: 0 }, upserts: tasks.map((t) => ({ ...t, status: "todo", completedAt: null, completions: [] })) });
+		await save("hx", { upserts: tasks });
+		const home = localMomentum(tasks as never, now);
+		const server = await readAnalytics(d1, "hx", { tz, days: 7, now });
+		expect(home.current).toBe(server.current.completed);
+		expect(home.previous).toBe(server.previous.completed);
+		expect(home.onTimeRate).toBe(server.current.onTimeRate);
+		expect(home.streak).toBe(server.streak.current);
+		expect(home.days.map((d) => d.completed)).toEqual(
+			server.series.slice(-7).map((s) => s.completed),
+		);
+	});
+});

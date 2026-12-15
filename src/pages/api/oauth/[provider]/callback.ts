@@ -3,7 +3,7 @@ import type { OAuth2Tokens } from 'arctic';
 import { createSession, getUser, isAllowed, upsertUser } from '../../../../server/auth';
 import { encrypt, newId } from '../../../../server/crypto';
 import { db, now } from '../../../../server/db';
-import { type AccountRow, syncAccount } from '../../../../server/mail';
+import { type AccountRow, Budget, SUBREQUEST_BUDGET, syncAccount } from '../../../../server/mail';
 import { clientIp, LIMITS, rateLimit } from '../../../../server/ratelimit';
 import { client, fetchIdentity, isProvider, OAUTH_COOKIE, type Provider, type Purpose, safeNext } from '../../../../server/oauth';
 
@@ -96,6 +96,7 @@ export const GET: APIRoute = async (ctx) => {
     .prepare('SELECT * FROM mail_accounts WHERE user_id = ? AND provider = ? AND email = ?')
     .bind(user.id, provider, email)
     .first<AccountRow>();
-  if (account) await syncAccount(account, ctx.url.origin);
+  // The token exchange and profile lookup above already used subrequests; the Inbox page finishes any remainder.
+  if (account) await syncAccount(account, ctx.url.origin, new Budget(SUBREQUEST_BUDGET - 5));
   return ctx.redirect(`${safeNext(pending.next, '/app/inbox')}${pending.next.includes('?') ? '&' : '?'}connected=${provider}`);
 };

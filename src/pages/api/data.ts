@@ -39,5 +39,5 @@ export const POST: APIRoute = async (ctx) => {
   if (typeof changes === 'string') return error(400, changes);
   const result = await saveChangesDetailed(user.id, changes);
   if (result.error) return error(413, result.error);
-  return json({ ok: true, version: result.version, bumped: result.bumped, conflicts: result.conflicts });
+  return json({ ok: true, version: result.version, bumped: result.bumped, conflicts: result.conflicts, gone: result.gone });
 };

@@ -20,12 +20,24 @@ interface ItemRow {
   task_id: string | null;
 }
 
+/** New-item count, read from the (user_id, status, …) index and capped so it never scans a large backlog. */
+const BADGE_CAP = 999;
+const NEW_COUNT_SQL = `SELECT COUNT(*) AS n FROM (SELECT 1 FROM inbox_items WHERE user_id = ? AND status = 'new' LIMIT ${BADGE_CAP})`;
+
+/**
+ * - `?counts=1`: only the number of new items (the sidebar badge): one capped index range, no item rows.
+ * - otherwise up to 200 items with the given status, newest first, plus the new count.
+ */
 export const GET: APIRoute = async (ctx) => {
   const user = await requireUser(ctx);
   if (user instanceof Response) return user;
-  const status = ['new', 'converted', 'archived'].includes(ctx.url.searchParams.get('status') ?? '') ? ctx.url.searchParams.get('status') : 'new';
   const d = await db();
-  const [items, counts] = await d.batch([
+  if (ctx.url.searchParams.has('counts')) {
+    const row = await d.prepare(NEW_COUNT_SQL).bind(user.id).first<{ n: number }>();
+    return json({ counts: { new: Number(row?.n ?? 0) } });
+  }
+  const status = ['new', 'converted', 'archived'].includes(ctx.url.searchParams.get('status') ?? '') ? ctx.url.searchParams.get('status') : 'new';
+  const [items, count] = await d.batch([
     d
       .prepare(
         `SELECT i.id, i.account_id, a.provider, a.email AS account_email, i.from_name, i.from_email, i.subject, i.snippet,
@@ -34,10 +46,8 @@ export const GET: APIRoute = async (ctx) => {
          WHERE i.user_id = ? AND i.status = ? ORDER BY i.received_at DESC LIMIT 200`,
       )
       .bind(user.id, status),
-    d.prepare('SELECT status, COUNT(*) AS n FROM inbox_items WHERE user_id = ? GROUP BY status').bind(user.id),
+    d.prepare(NEW_COUNT_SQL).bind(user.id),
   ]);
-  const byStatus: Record<string, number> = { new: 0, converted: 0, archived: 0 };
-  for (const r of (counts?.results ?? []) as { status: string; n: number }[]) byStatus[r.status] = r.n;
   return json({
     items: ((items?.results ?? []) as ItemRow[]).map((r) => ({
       id: r.id,
@@ -53,6 +63,7 @@ export const GET: APIRoute = async (ctx) => {
       status: r.status,
       taskId: r.task_id,
     })),
-    counts: byStatus,
+    // Only the New count is shown in the UI; counting converted/archived would scan every item ever imported.
+    counts: { new: Number((count?.results?.[0] as { n?: number } | undefined)?.n ?? 0) },
   });
 };

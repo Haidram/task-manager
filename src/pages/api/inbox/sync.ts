@@ -3,13 +3,17 @@ import { requireUser } from '../../../server/auth';
 import { db, now } from '../../../server/db';
 import { error, json, readJson, sameOrigin } from '../../../server/http';
 import { LIMITS, rateLimit, tooManyRequests } from '../../../server/ratelimit';
-import { type AccountRow, syncAccount } from '../../../server/mail';
+import { type AccountRow, Budget, syncAccount } from '../../../server/mail';
 
 export const prerender = false;
 
 const MIN_INTERVAL_MS = 2 * 60 * 1000;
 
-/** Sync the user's mailboxes. Without `force`, mailboxes synced in the last 2 minutes are skipped. */
+/**
+ * Sync the user's mailboxes. Without `force`, mailboxes synced in the last 2 minutes are skipped.
+ * Mailboxes run one after another against one subrequest budget (Free plan: 50 per invocation). When it runs out the
+ * response says `more: true`; calling again continues where this call stopped (unfinished mailboxes stay due).
+ */
 export const POST: APIRoute = async (ctx) => {
   if (!sameOrigin(ctx)) return error(403, 'Cross-site request blocked.');
   const user = await requireUser(ctx);
@@ -20,9 +24,12 @@ export const POST: APIRoute = async (ctx) => {
   const d = await db();
   const rows = await d.prepare('SELECT * FROM mail_accounts WHERE user_id = ?').bind(user.id).all<AccountRow>();
   const due = rows.results.filter((a) => body?.force || !a.last_sync_at || now() - a.last_sync_at > MIN_INTERVAL_MS);
-  const results = await Promise.all(due.map((a) => syncAccount(a, ctx.url.origin).then((r) => ({ id: a.id, email: a.email, ...r }))));
+  const budget = new Budget();
+  const results: { id: string; email: string; added: number; error: string | null; more: boolean }[] = [];
+  for (const a of due) results.push({ id: a.id, email: a.email, ...(await syncAccount(a, ctx.url.origin, budget)) });
   return json({
-    synced: results.length,
+    synced: results.filter((r) => !r.more).length,
+    more: results.some((r) => r.more),
     added: results.reduce((n, r) => n + r.added, 0),
     errors: results.filter((r) => r.error).map((r) => ({ id: r.id, email: r.email, error: r.error })),
   });

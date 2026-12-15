@@ -1,0 +1,52 @@
+{
+  "normalised": {
+    "tasks": 1500,
+    "users": 10,
+    "completedShare": 0.3333333333333333,
+    "dueShare": 0.6666666666666666,
+    "perMigration": {
+      "0006_analytics_indexes.sql": {
+        "read": 7533,
+        "written": 3003
+      },
+      "0007_sync.sql": {
+        "read": 1516,
+        "written": 16
+      }
+    },
+    "total": {
+      "read": 9049,
+      "written": 3019
+    },
+    "perTask": {
+      "read": 6.03,
+      "written": 2.01
+    }
+  },
+  "legacy": {
+    "migrations": {
+      "0004_app_data.sql": {
+        "read": 5,
+        "written": 11
+      },
+      "0005_history.sql": {
+        "read": 4,
+        "written": 5
+      },
+      "0006_analytics_indexes.sql": {
+        "read": 6,
+        "written": 3
+      },
+      "0007_sync.sql": {
+        "read": 8,
+        "written": 6
+      }
+    },
+    "firstLoadPerUser": {
+      "tasks": 150,
+      "read": 1215,
+      "written": 603,
+      "queries": 5
+    }
+  }
+}

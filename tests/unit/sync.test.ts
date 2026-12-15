@@ -1,7 +1,9 @@
 import { env } from 'cloudflare:workers';
-import { beforeAll, describe, expect, test } from 'vitest';
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { deleteUser } from '../../src/server/auth';
+import { encrypt } from '../../src/server/crypto';
 import { db } from '../../src/server/db';
+import { type AccountRow, Budget, syncAccount } from '../../src/server/mail';
 import { cancelUndone, type TaskEvent } from '../../src/server/history';
 import { runMaintenance, TOMBSTONE_RETENTION_MS } from '../../src/server/maintenance';
 import { softRateLimit } from '../../src/server/ratelimit';
@@ -96,6 +98,64 @@ describe('conflicts', () => {
   test('without a base (older clients) the last write wins, as before', async () => {
     await save('s3', { upserts: [task('s3-b', { title: 'Old client', updatedAt: 1 })] });
     expect((await readPage('s3', null)).tasks.find((t) => t.id === 's3-b')?.title).toBe('Old client');
+  });
+
+  test('simultaneous edits from the same base: the later updatedAt wins whichever arrives first', async () => {
+    await save('s3', { upserts: [task('s3-sim')] });
+    const base = version('s3').version;
+    await save('s3', { upserts: [task('s3-sim', { title: 'Later', updatedAt: 9_000 })], bases: { 's3-sim': base } });
+    const early = await save('s3', { upserts: [task('s3-sim', { title: 'Earlier', updatedAt: 8_000 })], bases: { 's3-sim': base } });
+    expect(early.conflicts.map((c) => c.task.title)).toEqual(['Later']);
+  });
+});
+
+describe('offline deletion', () => {
+  const ids = () => (sqlite.prepare("SELECT id FROM tasks WHERE user_id = 's3'").all() as { id: string }[]).map((r) => r.id);
+  const tomb = (id: string) => sqlite.prepare("SELECT 1 FROM task_tombstones WHERE user_id = 's3' AND id = ?").get(id);
+
+  test("a stale offline edit doesn't resurrect a task permanently deleted on another device", async () => {
+    await save('s3', { upserts: [task('s3-del')] });
+    const base = version('s3').version;
+    await save('s3', { deletes: ['s3-del'] }); // device A
+    const before = rowsWritten();
+    const b = await save('s3', { upserts: [task('s3-del', { title: 'Edited offline', updatedAt: 9e12 })], bases: { 's3-del': base } }); // device B
+    expect(b).toMatchObject({ gone: ['s3-del'], bumped: false });
+    expect(rowsWritten() - before).toBe(0);
+    expect(ids()).not.toContain('s3-del');
+    expect(tomb('s3-del')).toBeTruthy();
+  });
+
+  test('undo on the deleting device (no base) restores the task and clears its tombstone', async () => {
+    await save('s3', { upserts: [task('s3-undo')] });
+    await save('s3', { deletes: ['s3-undo'] });
+    const r = await save('s3', { upserts: [task('s3-undo')] });
+    expect(r.gone).toEqual([]);
+    expect(ids()).toContain('s3-undo');
+    expect(tomb('s3-undo')).toBeFalsy();
+  });
+
+  test('trash and restore are ordinary edits, unaffected', async () => {
+    await save('s3', { upserts: [task('s3-tr')] });
+    const base = version('s3').version;
+    await save('s3', { upserts: [task('s3-tr', { deletedAt: 5_000, updatedAt: 5_000 })], bases: { 's3-tr': base } });
+    const r = await save('s3', { upserts: [task('s3-tr', { deletedAt: null, updatedAt: 6_000 })], bases: { 's3-tr': version('s3').version } });
+    expect(r).toMatchObject({ gone: [], conflicts: [], bumped: true });
+  });
+
+  test('a device reconnecting after the tombstone expired still cannot resurrect the task', async () => {
+    await save('s3', { upserts: [task('s3-exp')] });
+    const base = version('s3').version;
+    await save('s3', { deletes: ['s3-exp'] });
+    sqlite.prepare("DELETE FROM task_tombstones WHERE user_id = 's3' AND id = 's3-exp'").run();
+    const r = await save('s3', { upserts: [task('s3-exp', { updatedAt: 9e12 })], bases: { 's3-exp': base } });
+    expect(r.gone).toEqual(['s3-exp']);
+    expect(ids()).not.toContain('s3-exp');
+  });
+
+  test("another account's task id with a base is refused, and never touches the other account", async () => {
+    const r = await save('s3', { upserts: [task('s1-b', { title: 'Wrong account' })], bases: { 's1-b': 1 } });
+    expect(r.gone).toEqual(['s1-b']);
+    expect((await readPage('s1', null)).tasks.find((t) => t.id === 's1-b')?.title).toBe('s1-b');
   });
 });
 
@@ -196,5 +256,59 @@ describe('history retention', () => {
     expect((sqlite.prepare("SELECT COUNT(*) AS n FROM task_events WHERE task_id = 'x' AND at > ?").get(old) as { n: number }).n).toBeGreaterThanOrEqual(4);
     const plan = (sqlite.prepare("EXPLAIN QUERY PLAN DELETE FROM task_events WHERE user_id IN (SELECT id FROM users WHERE unicode(substr(id, -1)) % 7 = 1) AND at < 5").all() as { detail: string }[]).map((r) => r.detail).join(' ');
     expect(plan).toMatch(/SEARCH task_events USING PRIMARY KEY \(user_id=\? AND at<\?\)/);
+  });
+});
+
+describe('mailbox sync', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const listed = Array.from({ length: 25 }, (_, i) => ({ id: `gm${String(i).padStart(2, '0')}` }));
+  function gmail() {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        const url = String(input);
+        calls.push(url);
+        if (url.includes('/messages?')) return Response.json({ messages: listed });
+        const id = url.split('/messages/')[1]?.split('?')[0] ?? '';
+        return Response.json({ id, internalDate: '1765500000000', payload: { headers: [{ name: 'Subject', value: id }] } });
+      }),
+    );
+    return calls;
+  }
+  const items = () => (sqlite.prepare("SELECT COUNT(*) AS n FROM inbox_items WHERE account_id = 'mx'").get() as { n: number }).n;
+  const row = () => sqlite.prepare("SELECT * FROM mail_accounts WHERE id = 'mx'").get() as unknown as AccountRow;
+
+  test('imports in resumable batches, never duplicates, and an unchanged mailbox costs one write', async () => {
+    sqlite
+      .prepare("INSERT INTO mail_accounts (id, user_id, provider, email, access_token, expires_at, created_at) VALUES ('mx', 's4', 'google', 's4@example.com', ?, ?, 0)")
+      .run(await encrypt('tok'), Date.now() + 3_600_000);
+    let calls = gmail();
+    const first = await syncAccount(row(), 'https://app.example', new Budget(12));
+    expect(first).toEqual({ added: 11, error: null, more: true });
+    expect(calls).toHaveLength(12);
+    expect(row().last_sync_at).toBeNull(); // still due, so the next call continues
+    calls = gmail();
+    const second = await syncAccount(row(), 'https://app.example');
+    expect(second).toEqual({ added: 14, error: null, more: false });
+    expect(calls).toHaveLength(15);
+    expect(items()).toBe(25);
+    calls = gmail();
+    const before = rowsWritten();
+    expect(await syncAccount(row(), 'https://app.example')).toEqual({ added: 0, error: null, more: false });
+    expect(calls).toHaveLength(1); // only the list call
+    expect(rowsWritten() - before).toBe(1); // last_sync_at
+    expect(items()).toBe(25);
+  });
+
+  test('a budget too small to start defers the mailbox without touching it', async () => {
+    const calls = gmail();
+    expect(await syncAccount(row(), 'https://app.example', new Budget(2))).toEqual({ added: 0, error: null, more: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  test('the badge count reads only new items through the index, capped', async () => {
+    const plan = sqlite.prepare("EXPLAIN QUERY PLAN SELECT COUNT(*) AS n FROM (SELECT 1 FROM inbox_items WHERE user_id = 's4' AND status = 'new' LIMIT 999)").all() as { detail: string }[];
+    expect(plan.map((p) => p.detail).join(' ')).toContain('USING COVERING INDEX inbox_user_status');
   });
 });

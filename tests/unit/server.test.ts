@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { isAllowed } from '../../src/server/auth';
 import { decrypt, encrypt, sha256 } from '../../src/server/crypto';
-import { type AccountRow, fetchGmail, fetchOutlook, publicAccount } from '../../src/server/mail';
+import { type AccountRow, Budget, fetchGmail, fetchOutlook, publicAccount } from '../../src/server/mail';
 import { authorizationUrl, safeNext, scopes } from '../../src/server/oauth';
 import { DATA_LIMITS, validateChanges } from '../../src/server/userdata';
 
@@ -120,7 +120,8 @@ describe('mail import', () => {
         },
       },
     });
-    const out = await fetchGmail(account(), 'token', new Set(['m1']));
+    const { messages: out, partial } = await fetchGmail(account(), 'token', new Set(['m1']));
+    expect(partial).toBe(false);
     expect(calls[0]).toContain('q=is:starred newer_than:60d');
     expect(calls.some((c) => c.includes('/messages/m1'))).toBe(false);
     expect(out).toEqual([
@@ -157,9 +158,40 @@ describe('mail import', () => {
         ],
       },
     });
-    const out = await fetchOutlook(account({ provider: 'microsoft' }), 'token');
-    expect(calls[0]).toContain("flag/flagStatus eq 'flagged'");
+    const { messages: out } = await fetchOutlook(account({ provider: 'microsoft' }), 'token');
+    expect(calls[0]).toContain("flag/flagStatus eq 'flagged' and receivedDateTime ge ");
     expect(out[0]).toMatchObject({ externalId: 'o1', fromName: 'Finance', subject: 'Budget sign-off', receivedAt: Date.parse('2026-12-10T09:30:00Z') });
+  });
+
+  test('Gmail: known ids are looked up only for the listed messages, and the subrequest budget is respected', async () => {
+    const listed = Array.from({ length: 25 }, (_, i) => ({ id: `g${i}` }));
+    const routes: Record<string, unknown> = { '/messages?': { messages: listed } };
+    for (const { id } of listed) routes[`/messages/${id}?`] = { id, payload: { headers: [] } };
+    const calls = mockFetch(routes);
+    const asked: string[][] = [];
+    const known = async (ids: string[]) => {
+      asked.push(ids);
+      return new Set(['g0', 'g1']);
+    };
+    const budget = new Budget(10);
+    const first = await fetchGmail(account(), 'token', known, budget);
+    expect(asked).toEqual([listed.map((m) => m.id)]);
+    expect(calls).toHaveLength(10); // 1 list + 9 messages
+    expect(budget.left).toBe(0);
+    expect(first).toMatchObject({ partial: true });
+    expect(first.messages.map((m) => m.externalId)).toEqual(['g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10']);
+    // The next request resumes: everything imported so far is known, so only the rest is fetched.
+    const done = new Set(['g0', 'g1', ...first.messages.map((m) => m.externalId)]);
+    const second = await fetchGmail(account(), 'token', done, new Budget());
+    expect(second.partial).toBe(false);
+    expect(second.messages).toHaveLength(14);
+  });
+
+  test('Outlook: already imported messages are skipped without extra calls', async () => {
+    const calls = mockFetch({ '/me/messages?': { value: [{ id: 'o1' }, { id: 'o2' }] } });
+    const { messages } = await fetchOutlook(account({ provider: 'microsoft' }), 'token', new Set(['o1']));
+    expect(messages.map((m) => m.externalId)).toEqual(['o2']);
+    expect(calls).toHaveLength(1);
   });
 
   test('Outlook: a missing folder gives a clear error', async () => {

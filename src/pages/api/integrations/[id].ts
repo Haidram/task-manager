@@ -28,7 +28,7 @@ export const PATCH: APIRoute = async (ctx) => {
   const value = (body?.filterValue ?? '').trim().slice(0, 100);
   if (mode === 'label' && !value) return error(400, account.provider === 'google' ? 'Enter a Gmail label name.' : 'Enter an Outlook folder name.');
   const d = await db();
-  await d.prepare('UPDATE mail_accounts SET filter_mode = ?, filter_value = ? WHERE id = ?').bind(mode, mode === 'label' ? value : '', account.id).run();
+  await d.prepare('UPDATE mail_accounts SET filter_mode = ?, filter_value = ? WHERE id = ? AND user_id = ?').bind(mode, mode === 'label' ? value : '', account.id, user.id).run();
   const updated = { ...account, filter_mode: mode, filter_value: mode === 'label' ? value : '' } as AccountRow;
   const result = await syncAccount(updated, ctx.url.origin);
   const fresh = (await load(user.id, account.id)) ?? updated;

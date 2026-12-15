@@ -335,7 +335,8 @@ export function localMomentum(tasks: Task[], now = Date.now()) {
   }
   let streak = 0;
   let day = active.has(dateKey(now)) ? todayStart : addDays(todayStart, -1).getTime();
-  while (active.has(dateKey(day)) && streak < 366) {
+  // Same window as the server's STREAK_WINDOW_DAYS, so Home and Insights agree.
+  while (active.has(dateKey(day)) && streak < 365) {
     streak++;
     day = addDays(day, -1).getTime();
   }

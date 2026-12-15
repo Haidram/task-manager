@@ -667,6 +667,11 @@ export interface SaveResult {
   bumped: boolean;
   /** Tasks where another device's newer edit was kept: the server's copy and its version. */
   conflicts: { task: Json; version: number }[];
+  /**
+   * Tasks this save tried to edit that were permanently deleted after the client's copy (it sent a base version, so
+   * the server had the task, and it no longer exists). Not written; the client drops them.
+   */
+  gone: string[];
 }
 
 const sameRow = (a: Row, b: Row) => TASK_COLUMNS.every((c) => (a[c] ?? null) === (b[c] ?? null));
@@ -681,7 +686,10 @@ const DEP_COLS = ['depends_on_id', 'position'];
  * - Conflicts: when the client says which server version its copy is based on (`bases`) and the stored task has
  *   changed since, the edit with the later `updatedAt` wins. A losing edit is not written; the stored copy is
  *   returned so the client can take it. Clients that send no base keep the old last-write-wins behaviour.
- * - Permanent deletes leave a tombstone so other devices drop the task; re-uploading the task (undo) clears it.
+ * - Permanent deletes leave a tombstone so other devices drop the task. Re-uploading it without a base (undo on the
+ *   device that deleted it, which drops its base when the delete is saved) clears the tombstone. An upload *with* a
+ *   base for a task that no longer exists is a stale edit from a device that missed the delete: it is refused and
+ *   reported in `gone`. This needs no tombstone, so it also holds after tombstones expire (90 days).
  */
 export async function saveChangesDetailed(userId: string, changes: Changes): Promise<SaveResult> {
   const d = await db();
@@ -714,9 +722,14 @@ export async function saveChangesDetailed(userId: string, changes: Changes): Pro
   const staleSubtasks: [string, string][] = [];
   const staleDeps: [string, string][] = [];
   const conflicts: SaveResult['conflicts'] = [];
+  const gone: string[] = [];
   for (const u of changes.upserts) {
     const id = u.id as string;
     const old = prev.get(id);
+    if (!old && changes.bases[id] !== undefined) {
+      gone.push(id);
+      continue;
+    }
     const next = taskToRows(u, t);
     if (!old) {
       accepted.push(u);
@@ -744,13 +757,13 @@ export async function saveChangesDetailed(userId: string, changes: Changes): Pro
   const deletes = changes.deletes.filter((id) => prev.has(id));
   const added = accepted.filter((u) => !prev.has(u.id as string)).length;
   const net = added - deletes.length;
-  if (!accepted.length && !deletes.length && !changes.state) return { error: null, version: version0, bumped: false, conflicts };
+  if (!accepted.length && !deletes.length && !changes.state) return { error: null, version: version0, bumped: false, conflicts, gone };
 
   const statements: D1PreparedStatement[] = [];
   if (added > 0 && Number(sync?.task_count ?? 0) + net > DATA_LIMITS.maxTasks) {
     // The counter is a hint (a concurrent save can skew it); near the limit, count exactly and repair it.
     const total = Number((await d.prepare('SELECT COUNT(*) AS n FROM tasks WHERE user_id = ?').bind(userId).first<{ n: number }>())?.n ?? 0);
-    if (total + net > DATA_LIMITS.maxTasks) return { error: `You’ve reached the limit of ${DATA_LIMITS.maxTasks.toLocaleString('en')} tasks. Permanently delete some from Trash first.`, version: version0, bumped: false, conflicts };
+    if (total + net > DATA_LIMITS.maxTasks) return { error: `You’ve reached the limit of ${DATA_LIMITS.maxTasks.toLocaleString('en')} tasks. Permanently delete some from Trash first.`, version: version0, bumped: false, conflicts, gone };
     statements.push(d.prepare('UPDATE sync_state SET task_count = ?2 WHERE user_id = ?1').bind(userId, total));
   }
   const diff: Diff = emptyDiff();
@@ -766,7 +779,7 @@ export async function saveChangesDetailed(userId: string, changes: Changes): Pro
   const history = historyStatements(d, userId, diff, rowsOf<StoredEvent>(recentRes));
   const results = await d.batch([...statements, ...write, ...history]);
   const version = Number(rowsOf<{ version: number }>(results[statements.length])[0]?.version ?? version0 + 1);
-  return { error: null, version, bumped: true, conflicts };
+  return { error: null, version, bumped: true, conflicts, gone };
 }
 
 /** saveChangesDetailed, returning only the error message (or null). */

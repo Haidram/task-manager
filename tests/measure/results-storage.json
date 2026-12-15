@@ -1,0 +1,188 @@
+{
+  "users": 40,
+  "pageSize": 4096,
+  "byTable": {
+    "categories": {
+      "bytes": 20480,
+      "rows": 240,
+      "bytesPerRow": 85,
+      "parts": {
+        "categories": 20480
+      }
+    },
+    "d1_migrations": {
+      "bytes": 8192,
+      "rows": 7,
+      "bytesPerRow": 1170,
+      "parts": {
+        "d1_migrations": 4096,
+        "sqlite_autoindex_d1_migrations_1": 4096
+      }
+    },
+    "inbox_items": {
+      "bytes": 5885952,
+      "rows": 8000,
+      "bytesPerRow": 736,
+      "parts": {
+        "inbox_items": 4698112,
+        "inbox_user_status": 331776,
+        "sqlite_autoindex_inbox_items_1": 208896,
+        "sqlite_autoindex_inbox_items_2": 647168
+      }
+    },
+    "mail_accounts": {
+      "bytes": 36864,
+      "rows": 40,
+      "bytesPerRow": 922,
+      "parts": {
+        "mail_accounts": 28672,
+        "sqlite_autoindex_mail_accounts_1": 4096,
+        "sqlite_autoindex_mail_accounts_2": 4096
+      }
+    },
+    "oauth_identities": {
+      "bytes": 8192,
+      "rows": 40,
+      "bytesPerRow": 205,
+      "parts": {
+        "oauth_identities": 4096,
+        "sqlite_autoindex_oauth_identities_1": 4096
+      }
+    },
+    "rate_limits": {
+      "bytes": 12288,
+      "rows": 0,
+      "bytesPerRow": 0,
+      "parts": {
+        "rate_limits": 4096,
+        "rate_limits_window": 4096,
+        "sqlite_autoindex_rate_limits_1": 4096
+      }
+    },
+    "sessions": {
+      "bytes": 110592,
+      "rows": 560,
+      "bytesPerRow": 197,
+      "parts": {
+        "sessions": 53248,
+        "sessions_user": 20480,
+        "sqlite_autoindex_sessions_1": 36864
+      }
+    },
+    "user_preferences": {
+      "bytes": 8192,
+      "rows": 40,
+      "bytesPerRow": 205,
+      "parts": {
+        "sqlite_autoindex_user_preferences_1": 4096,
+        "user_preferences": 4096
+      }
+    },
+    "user_state": {
+      "bytes": 499712,
+      "rows": 40,
+      "bytesPerRow": 12493,
+      "parts": {
+        "sqlite_autoindex_user_state_1": 4096,
+        "user_state": 495616
+      }
+    },
+    "user_tasks": {
+      "bytes": 8192,
+      "rows": 0,
+      "bytesPerRow": 0,
+      "parts": {
+        "sqlite_autoindex_user_tasks_1": 4096,
+        "user_tasks": 4096
+      }
+    },
+    "users": {
+      "bytes": 12288,
+      "rows": 40,
+      "bytesPerRow": 307,
+      "parts": {
+        "sqlite_autoindex_users_1": 4096,
+        "sqlite_autoindex_users_2": 4096,
+        "users": 4096
+      }
+    },
+    "sqlite_schema": {
+      "bytes": 16384,
+      "rows": 0,
+      "bytesPerRow": 0,
+      "parts": {
+        "sqlite_schema": 16384
+      }
+    },
+    "sqlite_sequence": {
+      "bytes": 4096,
+      "rows": 0,
+      "bytesPerRow": 0,
+      "parts": {
+        "sqlite_sequence": 4096
+      }
+    },
+    "subtasks": {
+      "bytes": 888832,
+      "rows": 9295,
+      "bytesPerRow": 96,
+      "parts": {
+        "subtasks": 888832
+      }
+    },
+    "sync_state": {
+      "bytes": 4096,
+      "rows": 40,
+      "bytesPerRow": 102,
+      "parts": {
+        "sync_state": 4096
+      }
+    },
+    "task_dependencies": {
+      "bytes": 4096,
+      "rows": 0,
+      "bytesPerRow": 0,
+      "parts": {
+        "task_dependencies": 4096
+      }
+    },
+    "task_events": {
+      "bytes": 5763072,
+      "rows": 80000,
+      "bytesPerRow": 72,
+      "parts": {
+        "task_events": 5763072
+      }
+    },
+    "task_occurrences": {
+      "bytes": 696320,
+      "rows": 8000,
+      "bytesPerRow": 87,
+      "parts": {
+        "task_occurrences": 696320
+      }
+    },
+    "task_tombstones": {
+      "bytes": 184320,
+      "rows": 1160,
+      "bytesPerRow": 159,
+      "parts": {
+        "task_tombstones": 65536,
+        "task_tombstones_deleted": 61440,
+        "task_tombstones_version": 57344
+      }
+    },
+    "tasks": {
+      "bytes": 2285568,
+      "rows": 6200,
+      "bytesPerRow": 369,
+      "parts": {
+        "tasks": 1515520,
+        "tasks_trashed": 16384,
+        "tasks_user_completed": 122880,
+        "tasks_user_created": 389120,
+        "tasks_user_due": 241664
+      }
+    }
+  }
+}

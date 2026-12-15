@@ -19,7 +19,7 @@ import type { AppNotification } from '../lib/types';
 import { editor, mobileNavOpen, newTask, openQuickAdd, openTask, paletteOpen, planOpen, quickAddOpen, shortcutsOpen } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
 import { Button, CATEGORY_DOT, IconButton, Kbd, MenuItem, MenuSeparator, Popover } from '../ui/primitives';
-import { counts as inboxCounts, loadInbox } from '../lib/inbox';
+import { counts as inboxCounts, loadBadge } from '../lib/inbox';
 import { CommandPalette } from './CommandPalette';
 import { PlanDialog, ShortcutsDialog, Toaster } from './Overlays';
 import { QuickAdd } from './QuickAdd';
@@ -56,9 +56,9 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
     if (loadError.value) toast(loadError.value, { kind: 'error' });
   }, []);
 
-  // Inbox badge count. The Inbox page loads its own list.
+  // Inbox badge count (counts-only, cached for 2 minutes). The Inbox page loads its own list.
   useEffect(() => {
-    if (page !== 'inbox') void loadInbox('new');
+    if (page !== 'inbox') void loadBadge();
   }, []);
 
   // Reminders tick.

@@ -167,10 +167,17 @@ export function analyticsSql(segs: Segments) {
     events: `SELECT (at >= ?4) AS cur, type, COUNT(*) AS n, COUNT(DISTINCT task_id) AS tasks,
       SUM(type = 'rescheduled' AND from_value IS NOT NULL AND to_value IS NOT NULL AND to_value > from_value) AS later
       FROM task_events WHERE user_id = ?1 AND at >= ?2 AND at < ?3 AND type IN ('rescheduled', 'reopened') GROUP BY cur, type`,
-    /** ?1 user, ?2 from, ?3 until. Days with any completion: tasks or repeating occurrences. */
+    /**
+     * ?1 user, ?2 from, ?3 until. Days with any completion: done one-time tasks (recurring instances included) and
+     * repeating/perpetual occurrences, ignoring tasks in Trash. Home's localMomentum() applies the same rule to the
+     * synced copy, so both show the same streak. One difference remains by design: occurrences of tasks that were
+     * permanently deleted still count here (history is kept 400 days), while the browser no longer has those tasks.
+     */
     activeDays: `SELECT ${ld('completed_at')} AS day FROM tasks
-        WHERE user_id = ?1 AND completed_at >= ?2 AND completed_at < ?3 AND status = 'done' AND deleted_at IS NULL
-      UNION SELECT ${ld('completed_at')} FROM task_occurrences WHERE user_id = ?1 AND completed_at >= ?2 AND completed_at < ?3`,
+        WHERE user_id = ?1 AND completed_at >= ?2 AND completed_at < ?3 AND status = 'done' AND type = 'one_time' AND deleted_at IS NULL
+      UNION SELECT ${ld('o.completed_at')} FROM task_occurrences o
+        WHERE o.user_id = ?1 AND o.completed_at >= ?2 AND o.completed_at < ?3
+          AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.user_id = o.user_id AND t.id = o.task_id AND t.deleted_at IS NOT NULL)`,
     /** ?1 user, ?2 from, ?3 until, ?4 current-period start. */
     occurrences: `SELECT series_id AS series, (completed_at >= ?4) AS cur, COUNT(*) AS n, COUNT(DISTINCT ${ld('completed_at')}) AS days,
       SUM(due_at IS NULL OR ${ld('completed_at')} <= ${ld('due_at')}) AS on_schedule

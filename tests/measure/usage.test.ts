@@ -110,7 +110,7 @@ test('measured costs', async () => {
   out.cpuBuildFullPageMs = Math.round(((cpu.user + cpu.system) / 1000 / 20) * 100) / 100;
   out.fullPageBytes = JSON.stringify(page).length;
 
-  // Inbox badge (unchanged integration code), for a user with one mailbox and 100 imported messages.
+  // Inbox, for a user with one mailbox and 100 imported messages (25 new, 75 archived/converted).
   await raw.prepare("INSERT INTO mail_accounts (id, user_id, provider, email, access_token, expires_at, created_at) VALUES ('acc1', ?1, 'google', 'm@example.com', 'x', 0, 0)").bind(u.id).run();
   await raw
     .prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 99)
@@ -120,7 +120,15 @@ test('measured costs', async () => {
     .run();
   const inboxCtx = c as unknown as { url: URL };
   inboxCtx.url = new URL('https://x.test/api/inbox?status=new');
+  out.inboxList100Items = strip(await measure(() => (inboxList as (ctx: unknown) => Promise<Response>)(inboxCtx)));
+  inboxCtx.url = new URL('https://x.test/api/inbox?counts=1');
   out.inboxBadge100Items = strip(await measure(() => (inboxList as (ctx: unknown) => Promise<Response>)(inboxCtx)));
+  // Mailbox sync: which of the 25 listed ids are already imported. Before: every imported id of the account.
+  out.inboxKnownIdsBefore = strip(await measure(() => d1.prepare('SELECT external_id FROM inbox_items WHERE account_id = ?').bind('acc1').all()));
+  const listed = JSON.stringify(Array.from({ length: 25 }, (_, i) => `e${i * 4}`));
+  out.inboxKnownIdsAfter = strip(
+    await measure(() => d1.prepare('SELECT external_id FROM inbox_items WHERE account_id = ?1 AND external_id IN (SELECT value FROM json_each(?2))').bind('acc1', listed).all()),
+  );
 
   // Cron: 50 users each with 2 tasks in the trash for over 30 days.
   for (let i = 0; i < 50; i++) {
