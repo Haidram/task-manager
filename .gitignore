@@ -35,6 +35,7 @@ pnpm-debug.log*
 worker-configuration.d.ts
 .claude/settings.local.json
 .claude/worktrees/
+.agents/
 playwright-report/
 test-results/
 coverage/
