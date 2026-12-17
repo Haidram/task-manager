@@ -671,9 +671,9 @@ function buildTask(draft: AppState, input: TaskInput): Task {
   };
 }
 
-export function createTask(input: TaskInput, opts: { silent?: boolean } = {}): Task {
+export function createTask(input: TaskInput, opts: { silent?: boolean; toastLabel?: string } = {}): Task {
   let created: Task | null = null;
-  commit(opts.silent ? null : `Created “${truncate(input.title)}”`, (d) => {
+  commit(opts.silent ? null : opts.toastLabel ?? `Created “${truncate(input.title)}”`, (d) => {
     created = buildTask(d, input);
     d.tasks.push(created);
   });

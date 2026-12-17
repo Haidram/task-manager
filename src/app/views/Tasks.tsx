@@ -366,7 +366,7 @@ function KanbanView({ tasks }: { tasks: ReturnType<typeof sortTasks> }) {
                   type="button"
                   aria-label={`Add task to ${STATUS_LABEL[status]}`}
                   class="inline-flex size-7 items-center justify-center rounded-sm text-secondary hover:bg-hover hover:text-ink"
-                  onClick={() => newTask({ status })}
+                  onClick={() => openQuickAdd('', { status })}
                 >
                   <Icon name="plus" size={15} />
                 </button>

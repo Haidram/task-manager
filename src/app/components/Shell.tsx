@@ -16,7 +16,7 @@ import {
   updateSettings,
 } from '../lib/store';
 import type { AppNotification } from '../lib/types';
-import { editor, mobileNavOpen, newTask, openQuickAdd, openTask, paletteOpen, planOpen, quickAddOpen, shortcutsOpen } from '../lib/ui-state';
+import { editor, mobileNavOpen, openQuickAdd, openTask, paletteOpen, planOpen, quickAddOpen, shortcutsOpen } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
 import { Button, CATEGORY_DOT, IconButton, initials, Kbd, MenuItem, MenuSeparator, Popover } from '../ui/primitives';
 import { counts as inboxCounts, loadBadge } from '../lib/inbox';
@@ -77,6 +77,11 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
         paletteOpen.value = !paletteOpen.value;
         return;
       }
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'a' && !isTyping(e) && !anyOverlayOpen()) {
+        e.preventDefault();
+        openQuickAdd();
+        return;
+      }
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey && !isTyping(e)) {
         e.preventDefault();
         undo();
@@ -105,7 +110,7 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
           break;
         case 'n':
           e.preventDefault();
-          newTask();
+          openQuickAdd();
           break;
         case 'p':
           e.preventDefault();

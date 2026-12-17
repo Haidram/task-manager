@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { DAY, dateKey } from '../../src/app/lib/dates';
-import { parseQuickAdd } from '../../src/app/lib/nlp';
+import { parseQuickAdd, removeQuickAddToken } from '../../src/app/lib/nlp';
 import { describeRecurrence, nextOccurrence } from '../../src/app/lib/recurrence';
 import { makeSeed } from '../../src/app/lib/seed';
 import { blockers, computeInsights, isOverdue, localMomentum, matchesFilter, EMPTY_FILTER, progress, sortTasks, suggestPlan, todayOverview, wouldCreateCycle } from '../../src/app/lib/tasks';
@@ -53,6 +53,14 @@ describe('natural language quick add', () => {
     const p = parseQuickAdd('Think about the roadmap', ctx);
     expect(p.title).toBe('Think about the roadmap');
     expect(p.dueAt).toBeNull();
+  });
+
+  test('supports numeric priority aliases and removable source tokens', () => {
+    expect(parseQuickAdd('Review !1', ctx).priority).toBe('urgent');
+    expect(parseQuickAdd('Review !2', ctx).priority).toBe('high');
+    expect(parseQuickAdd('Review !3', ctx).priority).toBe('medium');
+    expect(removeQuickAddToken('Review Friday #work !high @me', '#work')).toBe('Review Friday !high @me');
+    expect(removeQuickAddToken('Review Friday #work !high @me', 'Friday')).toBe('Review #work !high @me');
   });
 });
 

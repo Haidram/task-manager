@@ -148,9 +148,9 @@ export function Dialog({
     >
       {open && (
         <div class="flex max-h-[min(88dvh,860px)] flex-col">
-          <div class={hideTitle ? 'sr-only' : 'flex items-start justify-between gap-4 border-b border-divider px-5 py-4'}>
+        <div class={`${hideTitle ? 'sr-only' : 'flex items-start justify-between gap-4 border-b border-divider px-5 py-4'} ${className.includes('quick-add-dialog') ? 'shrink-0' : ''}`}>
             <div class="min-w-0">
-              <h2 id={titleId} class="text-base font-semibold tracking-tight">
+              <h2 id={titleId} class={`${className.includes('quick-add-dialog') ? 'text-[22px] font-bold' : 'text-base font-semibold'} tracking-tight`}>
                 {title}
               </h2>
               {description && (
@@ -159,9 +159,11 @@ export function Dialog({
                 </p>
               )}
             </div>
-            {!hideTitle && <IconButton icon="x" label="Close" size="sm" onClick={onClose} />}
+            {!hideTitle && (className.includes('quick-add-dialog')
+              ? <button type="button" aria-label="Close" onClick={onClose} class="inline-flex size-8 items-center justify-center rounded-sm text-secondary hover:bg-hover hover:text-ink text-2xl leading-none">×</button>
+              : <IconButton icon="x" label="Close" size="sm" onClick={onClose} />)}
           </div>
-          <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+          <div class={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${className.includes('quick-add-dialog') ? 'h-full' : ''}`}>{children}</div>
           {footer && <div class="flex flex-wrap items-center justify-end gap-2 border-t border-divider px-5 py-3">{footer}</div>}
         </div>
       )}
