@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
-import { dateKey, formatDateTime, fromDateKey, fromLocalInput, timeAgo, toLocalInput } from '../lib/dates';
+import { MINUTE, dateKey, formatDateTime, formatTime, fromDateKey, fromLocalInput, isSameDay, timeAgo, toLocalInput } from '../lib/dates';
 import { describeRecurrence } from '../lib/recurrence';
 import { uid } from '../lib/seed';
 import { completeTask, createCategory, createTask, deleteTasks, newTaskDefaults, state, tasksById, toast, updateTask } from '../lib/store';
@@ -26,6 +26,8 @@ const REMINDERS: { value: number | null; label: string }[] = [
 
 const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const WEEKDAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DURATION_PRESETS = [15, 30, 45, 60] as const;
+const DEFAULT_DURATION_MIN = 30;
 
 function toForm(t: Partial<Task>): Form {
   const base = { ...newTaskDefaults(), title: '', ...t } as Form & Partial<Task>;
@@ -59,11 +61,17 @@ function EditorDialog({ existing, draft, inboxId, missing }: { existing?: Task; 
   }, []);
   const [form, setForm] = useState<Form>(initial);
   const [error, setError] = useState<string | null>(null);
+  const [endTimeMode, setEndTimeMode] = useState<boolean>(() => initial.startAt != null && initial.dueAt != null && initial.dueAt < initial.startAt);
+  const [durationText, setDurationText] = useState<string>(() =>
+    initial.startAt != null && initial.dueAt != null && initial.dueAt >= initial.startAt ? String(Math.round((initial.dueAt - initial.startAt) / MINUTE)) : '',
+  );
+  const [durationError, setDurationError] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [newSubtask, setNewSubtask] = useState('');
   const [newCategory, setNewCategory] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
-  const ids = { title: useId(), desc: useId(), err: useId() };
+  const durationRef = useRef<HTMLInputElement>(null);
+  const ids = { title: useId(), desc: useId(), err: useId(), durationErr: useId() };
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -94,6 +102,14 @@ function EditorDialog({ existing, draft, inboxId, missing }: { existing?: Task; 
       setError('Enter a title for the task.');
       titleRef.current?.focus();
       return;
+    }
+    if (!form.allDay && form.startAt != null && !endTimeMode) {
+      const trimmed = durationText.trim();
+      if (trimmed !== '' && (!/^\d+$/.test(trimmed) || Number(trimmed) <= 0)) {
+        setDurationError('Enter a whole number of minutes greater than 0.');
+        durationRef.current?.focus();
+        return;
+      }
     }
     if (form.startAt != null && form.dueAt != null && form.startAt > form.dueAt) {
       setError(null);
@@ -461,6 +477,11 @@ function EditorDialog({ existing, draft, inboxId, missing }: { existing?: Task; 
                       dueAt: f.dueAt != null && allDay ? fromDateKey(dateKey(f.dueAt)).getTime() : f.dueAt,
                       startAt: allDay ? null : f.startAt,
                     }));
+                    if (allDay) {
+                      setDurationText('');
+                      setDurationError(null);
+                      setEndTimeMode(false);
+                    }
                   }}
                 />
                 All day
@@ -478,26 +499,151 @@ function EditorDialog({ existing, draft, inboxId, missing }: { existing?: Task; 
                   value={toInput(form.startAt)}
                   onChange={(e) => {
                     const v = fromInput(e.currentTarget.value);
+                    const trimmed = durationText.trim();
+                    const typedMins = /^\d+$/.test(trimmed) && Number(trimmed) > 0 ? Number(trimmed) : null;
+                    let nextDue = form.dueAt;
+                    if (v == null) {
+                      setDurationText('');
+                      setDurationError(null);
+                      setEndTimeMode(false);
+                    } else if (!endTimeMode) {
+                      if (form.startAt == null) {
+                        if (form.dueAt != null && form.dueAt > v) {
+                          setDurationText(String(Math.round((form.dueAt - v) / MINUTE)));
+                        } else {
+                          const mins = typedMins ?? DEFAULT_DURATION_MIN;
+                          nextDue = v + mins * MINUTE;
+                          setDurationText(String(mins));
+                        }
+                      } else {
+                        const existingMins = form.dueAt != null && form.dueAt > form.startAt ? Math.round((form.dueAt - form.startAt) / MINUTE) : null;
+                        const mins = typedMins ?? existingMins;
+                        nextDue = mins != null ? v + mins * MINUTE : form.dueAt;
+                      }
+                      setDurationError(null);
+                    }
                     setForm((f) => ({
                       ...f,
                       startAt: v,
+                      dueAt: nextDue,
                       reminderMinutes: f.startAt == null && v != null && f.reminderMinutes == null ? s.settings.defaultReminder : f.reminderMinutes,
                     }));
                   }}
                 />
               </div>
             )}
-            <div>
-              <label class="mb-1 block text-xs text-mute" for="due-at">
-                Due
-              </label>
-              <input id="due-at" type={dateInputType} class="field" value={toInput(form.dueAt)} onChange={(e) => set('dueAt', fromInput(e.currentTarget.value))} />
-            </div>
+            {!form.allDay && form.startAt != null && !endTimeMode ? (
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="block text-xs text-mute" for="duration-min">
+                    Duration (min)
+                  </label>
+                  <button
+                    type="button"
+                    class="text-xs text-secondary underline-offset-2 hover:text-ink hover:underline"
+                    onClick={() => setEndTimeMode(true)}
+                  >
+                    Set end time
+                  </button>
+                </div>
+                <input
+                  ref={durationRef}
+                  id="duration-min"
+                  type="text"
+                  inputMode="numeric"
+                  class="field"
+                  placeholder="Minutes (e.g. 30)"
+                  value={durationText}
+                  aria-invalid={durationError ? 'true' : undefined}
+                  aria-describedby={durationError ? ids.durationErr : undefined}
+                  onInput={(e) => {
+                    const raw = e.currentTarget.value;
+                    setDurationText(raw);
+                    setDurationError(null);
+                    const trimmed = raw.trim();
+                    if (trimmed === '') {
+                      set('dueAt', null);
+                      return;
+                    }
+                    if (/^\d+$/.test(trimmed)) {
+                      const mins = Number(trimmed);
+                      if (mins > 0 && form.startAt != null) set('dueAt', form.startAt + mins * MINUTE);
+                    }
+                  }}
+                />
+                <fieldset class="grid grid-cols-4 gap-1.5">
+                  <legend class="sr-only">Duration presets</legend>
+                  {DURATION_PRESETS.map((mins) => {
+                    const active = durationText.trim() === String(mins);
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        aria-pressed={active}
+                        title={`${mins} minutes`}
+                        class={`h-8 rounded-sm text-xs font-medium transition-colors ${
+                          active ? 'bg-inverse text-on-inverse' : 'border border-divider bg-elevated text-secondary hover:bg-hover hover:text-ink'
+                        }`}
+                        onClick={() => {
+                          setDurationText(String(mins));
+                          setDurationError(null);
+                          if (form.startAt != null) set('dueAt', form.startAt + mins * MINUTE);
+                        }}
+                      >
+                        {mins}m
+                      </button>
+                    );
+                  })}
+                </fieldset>
+                {durationError ? (
+                  <p id={ids.durationErr} class="text-xs text-danger">
+                    {durationError}
+                  </p>
+                ) : (
+                  form.dueAt != null && (
+                    <p class="text-xs text-mute">
+                      Ends {isSameDay(form.startAt, form.dueAt) ? formatTime(form.dueAt) : formatDateTime(form.dueAt)}
+                    </p>
+                  )
+                )}
+              </div>
+            ) : (
+              <div>
+                <div class="mb-1 flex items-center justify-between gap-2">
+                  <label class="block text-xs text-mute" for="due-at">
+                    {!form.allDay && form.startAt != null ? 'End' : 'Due'}
+                  </label>
+                  {!form.allDay && form.startAt != null && (
+                    <button
+                      type="button"
+                      class="text-xs text-secondary underline-offset-2 hover:text-ink hover:underline"
+                      onClick={() => {
+                        setEndTimeMode(false);
+                        setDurationError(null);
+                        if (form.startAt != null && form.dueAt != null && form.dueAt >= form.startAt) {
+                          setDurationText(String(Math.round((form.dueAt - form.startAt) / MINUTE)));
+                        } else {
+                          setDurationText('');
+                        }
+                      }}
+                    >
+                      Use duration
+                    </button>
+                  )}
+                </div>
+                <input id="due-at" type={dateInputType} class="field" value={toInput(form.dueAt)} onChange={(e) => set('dueAt', fromInput(e.currentTarget.value))} />
+              </div>
+            )}
             {(form.startAt != null || form.dueAt != null) && (
               <button
                 type="button"
                 class="text-xs text-secondary underline-offset-2 hover:text-ink hover:underline"
-                onClick={() => setForm((f) => ({ ...f, startAt: null, dueAt: null, reminderMinutes: null, recurrence: null }))}
+                onClick={() => {
+                  setForm((f) => ({ ...f, startAt: null, dueAt: null, reminderMinutes: null, recurrence: null }));
+                  setDurationText('');
+                  setDurationError(null);
+                  setEndTimeMode(false);
+                }}
               >
                 Clear dates
               </button>

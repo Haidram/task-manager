@@ -358,51 +358,54 @@ function TimeGrid({ days, tasks, dnd }: { days: number[]; tasks: Task[]; dnd: Dn
   };
 
   return (
-    <div>
-      {/* Header */}
-      <div class="grid border-b border-divider bg-panel" style={{ gridTemplateColumns: cols }}>
-        <div />
-        {days.map((d) => (
-          <div key={d} class="border-l border-divider px-2 py-1.5 text-center">
-            <span class="block text-[11px] text-secondary uppercase">{formatWeekday(d)}</span>
-            <span class={`mt-0.5 inline-flex size-7 items-center justify-center rounded-full text-sm tabular-nums ${isSameDay(d, now) ? 'bg-inverse font-semibold text-on-inverse' : ''}`}>
-              {new Date(d).getDate()}
-            </span>
+    <div ref={scroller} class="relative max-h-[calc(100dvh-210px)] min-h-[500px] overflow-auto overscroll-contain">
+      <div class={days.length > 1 ? 'min-w-[600px]' : undefined}>
+        {/* Keep header and all-day row in the same scroll container so scrollbar width never offsets columns. */}
+        <div class="sticky top-0 z-30 bg-surface">
+          {/* Header */}
+          <div class="grid border-b border-divider bg-panel" style={{ gridTemplateColumns: cols }}>
+            <div />
+            {days.map((d) => (
+              <div key={d} class="min-w-0 border-l border-divider px-2 py-1.5 text-center">
+                <span class="block text-[11px] text-secondary uppercase">{formatWeekday(d)}</span>
+                <span class={`mt-0.5 inline-flex size-7 items-center justify-center rounded-full text-sm tabular-nums ${isSameDay(d, now) ? 'bg-inverse font-semibold text-on-inverse' : ''}`}>
+                  {new Date(d).getDate()}
+                </span>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      {/* All-day row */}
-      <div class="grid border-b border-divider" style={{ gridTemplateColumns: cols }}>
-        <div class="px-1 py-1.5 text-right text-[10px] text-mute">All day</div>
-        {days.map((d) => {
-          const list = tasks.filter((t) => t.allDay && t.dueAt != null && isSameDay(t.dueAt, d));
-          return (
-            // biome-ignore lint/a11y/noStaticElementInteractions: drop zone for mouse drag; keyboard users reschedule via the task editor.
-            <div
-              key={d}
-              class={`min-h-9 space-y-0.5 border-l border-divider p-1 ${overAllDay === d ? 'bg-accent-soft' : ''}`}
-              onDragOver={(e) => {
-                if (!dnd.dragId) return;
-                e.preventDefault();
-                setOverAllDay(d);
-              }}
-              onDragLeave={() => setOverAllDay(null)}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (dnd.dragTask) moveTaskTo(dnd.dragTask, d, true);
-                dnd.setDragId(null);
-                setOverAllDay(null);
-              }}
-            >
-              {list.map((t) => (
-                <Chip key={t.id} task={t} dnd={dnd} compact />
-              ))}
-            </div>
-          );
-        })}
-      </div>
-      {/* Hours */}
-      <div ref={scroller} class="relative max-h-[calc(100dvh-300px)] min-h-[420px] overflow-y-auto overscroll-contain">
+          {/* All-day row */}
+          <div class="grid border-b border-divider bg-surface" style={{ gridTemplateColumns: cols }}>
+            <div class="flex items-center justify-end py-1.5 pr-2 pl-1 text-right text-[10px] leading-tight text-mute">All day</div>
+            {days.map((d) => {
+              const list = tasks.filter((t) => t.allDay && t.dueAt != null && isSameDay(t.dueAt, d));
+              return (
+                // biome-ignore lint/a11y/noStaticElementInteractions: drop zone for mouse drag; keyboard users reschedule via the task editor.
+                <div
+                  key={d}
+                  class={`min-h-9 min-w-0 space-y-0.5 border-l border-divider p-1 ${overAllDay === d ? 'bg-accent-soft' : ''}`}
+                  onDragOver={(e) => {
+                    if (!dnd.dragId) return;
+                    e.preventDefault();
+                    setOverAllDay(d);
+                  }}
+                  onDragLeave={() => setOverAllDay(null)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dnd.dragTask) moveTaskTo(dnd.dragTask, d, true);
+                    dnd.setDragId(null);
+                    setOverAllDay(null);
+                  }}
+                >
+                  {list.map((t) => (
+                    <Chip key={t.id} task={t} dnd={dnd} compact />
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        {/* Hours */}
         <div class="grid" style={{ gridTemplateColumns: cols, height: px(24 * HOUR_PX) }}>
           <div class="relative">
             {Array.from({ length: 24 }, (_, h) => (
@@ -422,7 +425,7 @@ function TimeGrid({ days, tasks, dnd }: { days: number[]; tasks: Task[]; dnd: Dn
               // biome-ignore lint/a11y/useKeyWithClickEvents: see above.
               <div
                 key={d}
-                class="relative border-l border-divider bg-[repeating-linear-gradient(to_bottom,transparent_0,transparent_47px,var(--divider)_47px,var(--divider)_48px)]"
+                class="relative min-w-0 border-l border-divider bg-[repeating-linear-gradient(to_bottom,transparent_0,transparent_47px,var(--divider)_47px,var(--divider)_48px)]"
                 onClick={(e) => {
                   if (e.target !== e.currentTarget) return;
                   const m = minutesFromEvent(e);

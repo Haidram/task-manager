@@ -262,3 +262,68 @@ test('mobile shows a floating Add task button in the bottom-right corner', async
   await page.goto('/app/tasks?q=Mobile%20floating%20task');
   await expect(page.getByRole('button', { name: 'Mobile floating task', exact: true })).toBeVisible();
 });
+
+test('weekly calendar header, all-day row, and hour columns stay aligned', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/login');
+  await signIn(page, `calendar-align-${Date.now()}@example.com`);
+  await page.goto('/app/calendar?view=week');
+  await expect(page.getByRole('heading', { name: 'Calendar', level: 1 })).toBeVisible();
+
+  const allDayRow = page.getByText('All day', { exact: true }).locator('..');
+  const headerRow = allDayRow.locator('xpath=preceding-sibling::div[1]');
+  const hoursRow = allDayRow.locator('..').locator('xpath=following-sibling::div[1]');
+
+  const [headerBoxes, allDayBoxes, hoursBoxes] = await Promise.all([
+    headerRow.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),
+    allDayRow.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),
+    hoursRow.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),
+  ]);
+
+  expect(headerBoxes).toHaveLength(8);
+  expect(allDayBoxes).toHaveLength(8);
+  expect(hoursBoxes).toHaveLength(8);
+
+  for (let i = 0; i < 8; i++) {
+    expect(Math.abs(headerBoxes[i].x - hoursBoxes[i].x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(headerBoxes[i].width - hoursBoxes[i].width)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(allDayBoxes[i].x - hoursBoxes[i].x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(allDayBoxes[i].width - hoursBoxes[i].width)).toBeLessThanOrEqual(0.5);
+  }
+});
+
+test('new task lets the user pick or enter a duration in minutes after setting start time', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page, `duration-${Date.now()}@example.com`);
+  await page.goto('/app/tasks');
+  await page.getByRole('button', { name: 'New Task' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'New task' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/Title/).fill('Design sync');
+  await dialog.getByLabel('Start').fill('2026-12-18T10:00');
+  await dialog.getByLabel('Start').dispatchEvent('change');
+
+  const durationInput = dialog.getByLabel('Duration (min)');
+  await expect(durationInput).toBeVisible();
+  await expect(durationInput).toHaveValue('30');
+  await expect(dialog.locator('#due-at')).toHaveCount(0);
+
+  for (const preset of ['15m', '30m', '45m', '60m']) {
+    await expect(dialog.getByRole('button', { name: preset })).toBeVisible();
+  }
+
+  await dialog.getByRole('button', { name: '45m' }).click();
+  await expect(durationInput).toHaveValue('45');
+
+  await durationInput.fill('90');
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
+  await dialog.getByRole('button', { name: 'Create Task' }).click();
+  await saved;
+
+  const res = await page.request.get('/api/data');
+  const body = await res.json();
+  const created = body.tasks.find((t) => t.title === 'Design sync');
+  expect(created).toBeTruthy();
+  expect(created.dueAt - created.startAt).toBe(90 * 60_000);
+});
