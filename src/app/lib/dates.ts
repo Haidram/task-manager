@@ -94,6 +94,16 @@ export const formatDateTime = (t: number) =>
   fmt({ month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(t);
 export const formatWeekday = (t: number, style: 'short' | 'narrow' | 'long' = 'short') => fmt({ weekday: style }).format(t);
 export const formatMonthYear = (t: number) => fmt({ month: 'long', year: 'numeric' }).format(t);
+export function formatWeekRange(start: number, end: number): string {
+  const a = new Date(start);
+  const b = new Date(end);
+  const month = (t: number) => fmt({ month: 'long' }).format(t);
+  if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) {
+    return `${month(start)} ${a.getDate()}–${b.getDate()}, ${b.getFullYear()}`;
+  }
+  const left = `${month(start)} ${a.getDate()}${a.getFullYear() !== b.getFullYear() ? `, ${a.getFullYear()}` : ''}`;
+  return `${left} – ${month(end)} ${b.getDate()}, ${b.getFullYear()}`;
+}
 export const formatHour = (h: number) => fmt({ hour: 'numeric' }).format(new Date(2000, 0, 1, h));
 
 const rtf = typeof Intl !== 'undefined' ? new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }) : null;
