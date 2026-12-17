@@ -557,14 +557,18 @@ export function Segmented<T extends string>({
   options,
   onChange,
   label,
+  className = '',
+  optionClassName = '',
 }: {
   value: T;
   options: { value: T; label: string; icon?: IconName }[];
   onChange: (v: T) => void;
   label: string;
+  className?: string;
+  optionClassName?: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} class="inline-flex h-10 items-center rounded-sm border border-divider bg-elevated p-1">
+    <div role="radiogroup" aria-label={label} class={`inline-flex h-10 items-center rounded-sm border border-divider bg-elevated p-1 ${className}`}>
       {options.map((o) => (
         // biome-ignore lint/a11y/useSemanticElements: styled segmented control implementing the ARIA radio pattern with roving focus.
         <button
@@ -583,7 +587,7 @@ export function Segmented<T extends string>({
             requestAnimationFrame(() => group?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
           }}
           tabIndex={value === o.value ? 0 : -1}
-          class={`inline-flex h-full items-center gap-1.5 rounded-[7px] px-3 text-[13px] font-medium transition-colors ${
+          class={`inline-flex h-full items-center gap-1.5 rounded-[7px] px-3 text-[13px] font-medium transition-colors ${optionClassName} ${
             value === o.value ? 'bg-accent-soft text-accent' : 'text-secondary hover:text-ink'
           }`}
         >
