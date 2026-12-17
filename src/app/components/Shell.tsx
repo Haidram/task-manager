@@ -146,10 +146,20 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
 
       <div class="flex min-w-0 flex-1 flex-col">
         <Topbar />
-        <main id="main" tabIndex={-1} class="min-w-0 flex-1 px-4 pt-2 pb-10 focus:outline-none sm:px-6 lg:px-10">
+        <main id="main" tabIndex={-1} class="min-w-0 flex-1 px-4 pt-2 pb-24 focus:outline-none sm:px-6 sm:pb-10 lg:px-10">
           <div class="mx-auto w-full max-w-[1320px]">{children}</div>
         </main>
       </div>
+
+      <button
+        type="button"
+        aria-label="Add task"
+        title="Add task"
+        onClick={() => openQuickAdd()}
+        class="fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 inline-flex size-14 items-center justify-center rounded-full bg-brand text-white shadow-float transition-[background-color,transform] duration-150 hover:bg-brand-hover active:scale-95 active:bg-brand-hover sm:hidden"
+      >
+        <Icon name="plus" size={24} />
+      </button>
 
       <TaskEditor />
       <QuickAdd />
@@ -298,8 +308,8 @@ function Topbar() {
         </span>
       </button>
       <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
-        <Button variant="primary" icon="plus" onClick={() => openQuickAdd()} class="h-12 rounded-[14px] px-5 text-[15px] font-semibold max-sm:w-12 max-sm:px-0" aria-label="Add task">
-          <span class="hidden sm:inline">Add task</span>
+        <Button variant="primary" icon="plus" onClick={() => openQuickAdd()} class="h-12 rounded-[14px] px-5 text-[15px] font-semibold max-sm:hidden" aria-label="Add task">
+          Add task
         </Button>
         <SyncBadge />
         <NotificationsMenu />

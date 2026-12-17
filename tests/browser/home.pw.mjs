@@ -239,3 +239,26 @@ test('another device gets only the changes, and page loads need one request when
   await b.waitForLoadState('networkidle');
   expect(calls.filter((c) => c.includes('/api/data') || c.includes('/api/me'))).toEqual([expect.stringMatching(/^GET \/api\/data\?since=\d+$/)]);
 });
+
+test('mobile shows a floating Add task button in the bottom-right corner', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/login');
+  await signIn(page, `mobile-fab-${Date.now()}@example.com`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+  const addButton = page.getByRole('button', { name: 'Add task', exact: true });
+  await expect(addButton).toBeVisible();
+  const box = await addButton.boundingBox();
+  expect(box).not.toBeNull();
+  // Positioned in the bottom-right corner of the 390x844 mobile viewport.
+  expect(box.x + box.width).toBeGreaterThan(330);
+  expect(box.y + box.height).toBeGreaterThan(760);
+
+  await addButton.click();
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Task').fill('Mobile floating task');
+  await dialog.getByRole('button', { name: 'Add Task' }).click();
+  await page.goto('/app/tasks?q=Mobile%20floating%20task');
+  await expect(page.getByRole('button', { name: 'Mobile floating task', exact: true })).toBeVisible();
+});
