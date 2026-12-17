@@ -1,11 +1,7 @@
-import { useState } from 'preact/hooks';
-import { dateKey, formatDuration } from '../lib/dates';
-import { commit, dismissToast, state, tasksById, toasts, undo } from '../lib/store';
-import { suggestPlan } from '../lib/tasks';
-import { PRIORITY_LABEL } from '../lib/types';
-import { openTask, planOpen, shortcutsOpen } from '../lib/ui-state';
+import { dismissToast, toasts, undo } from '../lib/store';
+import { shortcutsOpen } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
-import { Button, Dialog, Kbd, PriorityBadge } from '../ui/primitives';
+import { Dialog, Kbd } from '../ui/primitives';
 
 export function Toaster() {
   const list = toasts.value;
@@ -20,6 +16,11 @@ export function Toaster() {
               {t.undo && (
                 <button type="button" class="rounded-sm px-1.5 py-0.5 font-medium underline-offset-2 hover:underline" onClick={() => undo()}>
                   Undo
+                </button>
+              )}
+              {t.action && (
+                <button type="button" class="rounded-sm px-1.5 py-0.5 font-medium underline-offset-2 hover:underline" onClick={() => { t.action?.run(); dismissToast(t.id); }}>
+                  {t.action.label}
                 </button>
               )}
               <button type="button" aria-label="Dismiss" class="opacity-70 hover:opacity-100" onClick={() => dismissToast(t.id)}>
@@ -86,90 +87,4 @@ export function ShortcutsDialog() {
   );
 }
 
-export function PlanDialog() {
-  return planOpen.value ? <PlanInner /> : null;
-}
-
-function PlanInner() {
-  const s = state.value;
-  const plan = suggestPlan(s.tasks, tasksById.value, s.settings.dailyCapacityMin);
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(plan.map((p) => p.task.id)));
-  const total = plan.filter((p) => picked.has(p.task.id)).reduce((a, p) => a + p.minutes, 0);
-  const close = () => {
-    planOpen.value = false;
-  };
-  const accept = () => {
-    const today = dateKey(Date.now());
-    commit(`Planned ${picked.size} task${picked.size === 1 ? '' : 's'} for today`, (d) => {
-      for (const t of d.tasks) {
-        if (picked.has(t.id)) t.plannedFor = today;
-        else if (t.plannedFor === today) t.plannedFor = null;
-      }
-    });
-    close();
-  };
-  return (
-    <Dialog
-      open
-      onClose={close}
-      title="Plan my day"
-      description={`Suggested from deadlines, priority and dependencies, up to your ${formatDuration(s.settings.dailyCapacityMin)} daily capacity.`}
-      footer={
-        <>
-          <span class="mr-auto text-sm text-secondary tabular-nums">
-            {picked.size} tasks · {formatDuration(total)}
-          </span>
-          <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" onClick={accept} disabled={picked.size === 0}>
-            Save Plan
-          </Button>
-        </>
-      }
-    >
-      {plan.length === 0 ? (
-        <p class="px-5 py-8 text-center text-sm text-secondary">Nothing urgent. Enjoy a lighter day or pick something from Tasks.</p>
-      ) : (
-        <ul class="divide-y divide-divider">
-          {plan.map((p) => (
-            <li key={p.task.id} class="flex items-center gap-3 px-5 py-3">
-              <input
-                type="checkbox"
-                id={`plan-${p.task.id}`}
-                class="size-4 accent-[var(--ink)]"
-                checked={picked.has(p.task.id)}
-                onChange={(e) => {
-                  const next = new Set(picked);
-                  if (e.currentTarget.checked) next.add(p.task.id);
-                  else next.delete(p.task.id);
-                  setPicked(next);
-                }}
-              />
-              <label for={`plan-${p.task.id}`} class="min-w-0 flex-1 cursor-pointer">
-                <span class="block truncate text-sm font-medium">{p.task.title}</span>
-                <span class="mt-0.5 flex items-center gap-2 text-xs text-secondary">
-                  <Icon name="sparkles" size={12} />
-                  {p.reason}
-                  <span aria-hidden="true">·</span>
-                  {formatDuration(p.minutes)}
-                </span>
-              </label>
-              <span title={`${PRIORITY_LABEL[p.task.priority]} priority`}>
-                <PriorityBadge priority={p.task.priority} compact />
-              </span>
-              <button
-                type="button"
-                class="text-xs text-secondary hover:text-ink hover:underline"
-                onClick={() => {
-                  close();
-                  openTask(p.task.id);
-                }}
-              >
-                Open
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Dialog>
-  );
-}
+export { PlanDialog } from './PlanDialog';

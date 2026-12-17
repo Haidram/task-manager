@@ -7,6 +7,8 @@ export const editor = signal<EditorState>(null);
 export const paletteOpen = signal(false);
 export const quickAddOpen = signal(false);
 export const quickAddSeed = signal('');
+export const quickAddDraft = signal<Partial<Task>>({});
+export const quickAddInboxId = signal<string | null>(null);
 export const shortcutsOpen = signal(false);
 export const planOpen = signal(false);
 export const mobileNavOpen = signal(false);
@@ -31,8 +33,10 @@ export function closeEditor() {
   }
 }
 
-export function openQuickAdd(seed = '') {
+export function openQuickAdd(seed = '', draft: Partial<Task> = {}, inboxId: string | null = null) {
   quickAddSeed.value = seed;
+  quickAddDraft.value = draft;
+  quickAddInboxId.value = inboxId;
   quickAddOpen.value = true;
 }
 

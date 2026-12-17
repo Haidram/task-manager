@@ -3,31 +3,38 @@
 /* App colour roles. Light values first, dark second (see DESIGN.md → Application screens). */
 :root {
   color-scheme: light dark;
-  --surface: light-dark(#f3f7f5, #0a1210);
-  --panel: light-dark(#ffffff, #0e1815);
-  --elevated: light-dark(#ffffff, #122019);
-  --hover: light-dark(#e9f1ed, #1a2a23);
-  --ink: light-dark(#11201a, #e6f0eb);
-  --secondary: light-dark(#4b5f56, #9db3a9);
-  --mute: light-dark(#62766d, #7b9389);
-  --divider: light-dark(#dbe7e1, #20332b);
-  --ring: light-dark(#0b7a4b, #4fd69b);
-  --brand: light-dark(#0e8150, #0f8a57);
-  --brand-hover: light-dark(#0b6e44, #0c784b);
-  --accent: light-dark(#0b7347, #5ee0a6);
-  --accent-soft: light-dark(#e1f4ea, #13291f);
+  --surface: light-dark(#f3f7f5, #0c1413);
+  --panel: light-dark(#ffffff, #101b19);
+  --elevated: light-dark(#ffffff, #15211f);
+  --hover: light-dark(#e9f1ed, #1c2b28);
+  --ink: light-dark(#11201a, #f3f7f5);
+  --secondary: light-dark(#4b5f56, #a2b4af);
+  --mute: light-dark(#62766d, #82958f);
+  --divider: light-dark(#dbe7e1, #293937);
+  --ring: light-dark(#0b7a4b, #64e7b5);
+  --brand: light-dark(#0e8150, #64e7b5);
+  --brand-hover: light-dark(#0b6e44, #82f0c5);
+  --accent: light-dark(#0b7347, #64e7b5);
+  --accent-soft: light-dark(#e1f4ea, #123b30);
   --danger: light-dark(#cc2338, #ff7180);
   --danger-soft: light-dark(#ffeced, #34161b);
-  --warning: light-dark(#a05700, #ffbb55);
+  --warning: light-dark(#a05700, #f8c477);
   --warning-soft: light-dark(#fff2de, #2f2410);
   --success: light-dark(#0b7347, #5ee0a6);
   --success-soft: light-dark(#e1f4ea, #13291f);
   --violet: light-dark(#5b45d6, #b2a6ff);
   --violet-soft: light-dark(#efecff, #211d38);
-  --info: light-dark(#1d68c6, #74b6ff);
+  --info: light-dark(#1d68c6, #6eacff);
   --info-soft: light-dark(#e7f0fd, #12233a);
-  --inverse: light-dark(#11201a, #e6f0eb);
-  --on-inverse: light-dark(#ffffff, #0a1210);
+  --inverse: light-dark(#11201a, #64e7b5);
+  --on-inverse: light-dark(#ffffff, #0c1413);
+  --priority-high: #ff9a8b;
+  --priority-medium: #f8c477;
+  --category-work: #6eacff;
+  --category-product: #ad91fe;
+  --category-personal: #ffbd74;
+  --highlight: #12342b;
+  --highlight-border: #26624c;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -58,7 +65,7 @@
   --color-violet-soft: var(--violet-soft);
   --color-inverse: var(--inverse);
   --color-on-inverse: var(--on-inverse);
-  --radius-sm: 10px;
+  --radius-sm: 9px;
   --radius-md: 16px;
   --radius-lg: 20px;
   --font-sans: "Geist Variable", "Geist", Arial, sans-serif;
@@ -98,6 +105,16 @@
   select, input, textarea { background-color: var(--elevated); color: var(--ink); }
   dialog { color: var(--ink); }
   dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+  dialog.plan-dialog {
+    width: min(540px, calc(100vw - 2rem));
+    height: min(560px, calc(100dvh - 2rem));
+    max-height: calc(100dvh - 2rem);
+    border-radius: 16px;
+    background: #15211f;
+  }
+  dialog.plan-dialog::backdrop { background: rgb(12 20 19 / 0.7); }
+  dialog.plan-dialog > div { height: 100%; }
+  dialog.plan-dialog > div > div:last-child { padding: 0 30px 30px; border-top: 0; }
   h1, h2, h3 { text-wrap: balance; }
   @media (pointer: fine) {
     html { overscroll-behavior: none; }

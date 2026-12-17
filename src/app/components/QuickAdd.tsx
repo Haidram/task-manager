@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatDue } from '../lib/dates';
 import { parseQuickAdd, type ParsedTask } from '../lib/nlp';
 import { createCategory, createTask, state } from '../lib/store';
+import { setItemStatus } from '../lib/inbox';
 import type { Task } from '../lib/types';
 import { PRIORITY_LABEL } from '../lib/types';
-import { newTask, quickAddOpen, quickAddSeed } from '../lib/ui-state';
+import { newTask, quickAddDraft, quickAddInboxId, quickAddOpen, quickAddSeed } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
 import { Button, Dialog, Kbd } from '../ui/primitives';
 
@@ -72,7 +73,8 @@ function QuickAddDialog() {
       input.current?.focus();
       return;
     }
-    createTask(parsedToDraft(parsed));
+    const created = createTask({ ...quickAddDraft.value, ...parsedToDraft(parsed) });
+    if (quickAddInboxId.value) void setItemStatus(quickAddInboxId.value, 'converted', created.id);
     setText('');
     setError('');
     close();
@@ -92,7 +94,7 @@ function QuickAddDialog() {
           <Button
             onClick={() => {
               close();
-              newTask(parsed.title ? parsedToDraft(parsed) : {});
+              newTask({ ...quickAddDraft.value, ...(parsed.title ? parsedToDraft(parsed) : {}) }, quickAddInboxId.value ?? undefined);
             }}
           >
             Add Details…

@@ -29,6 +29,19 @@ export interface InboxItem {
   receivedAt: number;
   status: ItemStatus;
   taskId: string | null;
+  /** Provider-supplied read state, when available. */
+  unread?: boolean;
+  /** Full body fields are optional until the provider adapter requests them. */
+  bodyText?: string;
+  bodyHtml?: string;
+  attachments?: InboxAttachment[];
+}
+
+export interface InboxAttachment {
+  id: string;
+  filename: string;
+  downloadUrl: string;
+  sizeBytes?: number;
 }
 
 export const PROVIDER_LABEL: Record<MailProvider, string> = { google: 'Gmail', microsoft: 'Outlook' };
@@ -169,7 +182,7 @@ export async function syncInbox(opts: { force?: boolean; status?: ItemStatus; qu
 }
 
 /** Move an item between New, Converted and Archived. Updates the list optimistically. */
-export async function setItemStatus(id: string, status: ItemStatus, taskId: string | null = null) {
+export async function setItemStatus(id: string, status: ItemStatus, taskId: string | null = null): Promise<boolean> {
   const before = items.value;
   const beforeCounts = counts.value;
   const item = before.find((i) => i.id === id);
@@ -178,10 +191,12 @@ export async function setItemStatus(id: string, status: ItemStatus, taskId: stri
   writeStamp('tm:inbox-badge', counts.value.new);
   try {
     await api(`/api/inbox/${id}`, { method: 'PATCH', body: JSON.stringify({ status, taskId }) });
+    return true;
   } catch (err) {
     items.value = before;
     setNewCount(beforeCounts.new);
     toast(err instanceof Error ? err.message : 'Could not update the item.', { kind: 'error' });
+    return false;
   }
 }
 

@@ -18,7 +18,7 @@ import {
 import type { AppNotification } from '../lib/types';
 import { editor, mobileNavOpen, newTask, openQuickAdd, openTask, paletteOpen, planOpen, quickAddOpen, shortcutsOpen } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
-import { Button, CATEGORY_DOT, IconButton, Kbd, MenuItem, MenuSeparator, Popover } from '../ui/primitives';
+import { Button, CATEGORY_DOT, IconButton, initials, Kbd, MenuItem, MenuSeparator, Popover } from '../ui/primitives';
 import { counts as inboxCounts, loadBadge } from '../lib/inbox';
 import { CommandPalette } from './CommandPalette';
 import { PlanDialog, ShortcutsDialog, Toaster } from './Overlays';
@@ -136,7 +136,7 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
       </a>
       {/* Desktop sidebar */}
       <aside
-        class={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-divider bg-panel transition-[width] duration-200 lg:flex ${collapsed ? 'w-[76px]' : 'w-[272px]'}`}
+        class={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-divider bg-panel transition-[width] duration-200 lg:flex ${collapsed ? 'w-[76px]' : 'w-[224px]'}`}
         aria-label="Sidebar"
       >
         <SidebarContent page={page} collapsed={collapsed} />
@@ -176,12 +176,12 @@ function SidebarContent({ page, collapsed, onNavigate }: { page: PageKey; collap
   const openTasks = s.tasks.filter((t) => t.deletedAt == null && t.status !== 'done');
   const counts: Partial<Record<PageKey, number>> = { inbox: inboxCounts.value.new };
   const linkCls = (active: boolean) =>
-    `group flex h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] transition-colors ${
+    `group flex h-11 items-center gap-3 rounded-sm px-3 text-sm transition-colors ${
       active ? 'bg-accent-soft font-medium text-accent' : 'text-secondary hover:bg-hover hover:text-ink'
     } ${collapsed ? 'justify-center px-0' : ''}`;
   return (
     <div class="flex h-full flex-col">
-      <div class={`flex h-20 shrink-0 items-center ${collapsed ? 'justify-center' : 'px-5'}`}>
+      <div class={`flex h-[74px] shrink-0 items-center ${collapsed ? 'justify-center' : 'px-5'}`}>
         <a href="/app" class="flex items-center gap-3 text-xl font-bold tracking-[-0.03em]" aria-label="Task Manager home" onClick={onNavigate}>
           <Logo size={34} />
           {!collapsed && <span>Task Manager</span>}
@@ -208,7 +208,7 @@ function SidebarContent({ page, collapsed, onNavigate }: { page: PageKey; collap
         </ul>
         {!collapsed && (
           <div class="mt-7">
-            <p class="px-3 pb-2 text-sm font-medium text-mute">Categories</p>
+            <p class="px-3 pb-2 text-[11px] font-semibold tracking-[0.12em] text-secondary">Categories</p>
             <ul class="space-y-0.5">
               {s.categories.map((c) => {
                 const n = openTasks.filter((t) => t.categoryId === c.id).length;
@@ -292,12 +292,12 @@ function Topbar() {
   const s = state.value;
   const me = s.members.find((m) => m.id === 'me');
   return (
-    <header class="sticky top-0 z-30 flex h-20 items-center gap-2 bg-surface/80 px-4 backdrop-blur-md sm:gap-3 sm:px-6 lg:px-10">
+    <header class="sticky top-0 z-30 flex h-[74px] items-center gap-2 border-b border-divider bg-surface/95 px-4 backdrop-blur-md sm:gap-3 sm:px-6 lg:px-10">
       <IconButton icon="menu" label="Open navigation" class="shrink-0 lg:hidden" onClick={() => (mobileNavOpen.value = true)} />
       <button
         type="button"
         onClick={() => (paletteOpen.value = true)}
-        class="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-[14px] border border-divider bg-elevated px-4 text-[15px] text-mute transition-colors hover:border-[color-mix(in_oklab,var(--divider),var(--ink)_25%)] sm:max-w-md"
+        class="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-sm border border-divider bg-elevated px-4 text-sm text-mute transition-colors hover:border-[color-mix(in_oklab,var(--divider),var(--ink)_25%)] sm:max-w-xl"
         aria-label="Search tasks and commands"
       >
         <Icon name="search" size={18} />
@@ -308,7 +308,7 @@ function Topbar() {
         </span>
       </button>
       <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
-        <Button variant="primary" icon="plus" onClick={() => openQuickAdd()} class="h-12 rounded-[14px] px-5 text-[15px] font-semibold max-sm:hidden" aria-label="Add task">
+        <Button variant="secondary" icon="plus" onClick={() => openQuickAdd()} class="h-10 rounded-sm px-4 text-sm font-semibold max-sm:hidden" aria-label="Add task">
           Add task
         </Button>
         <SyncBadge />
@@ -320,10 +320,10 @@ function Topbar() {
             <button
               type="button"
               aria-label="Account menu"
-              class="inline-flex size-12 items-center justify-center rounded-full bg-brand text-lg font-semibold text-white ring-4 ring-accent-soft transition-colors hover:bg-brand-hover"
+              class="inline-flex size-[42px] items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent transition-colors hover:bg-hover"
               {...p}
             >
-              {(me?.name ?? '?').trim().charAt(0).toUpperCase()}
+              {initials(me?.name ?? s.profile.name)}
             </button>
           )}
         >

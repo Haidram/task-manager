@@ -14,7 +14,7 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md';
 
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-brand text-white hover:bg-brand-hover active:bg-brand-hover shadow-[0_1px_2px_rgb(0_0_0/0.15)]',
+  primary: 'bg-brand text-on-inverse hover:bg-brand-hover active:bg-brand-hover shadow-[0_1px_2px_rgb(0_0_0/0.15)]',
   secondary: 'bg-elevated text-ink border border-divider hover:bg-hover active:bg-hover',
   ghost: 'text-secondary hover:bg-hover hover:text-ink active:bg-hover',
   danger: 'bg-danger text-white hover:opacity-90 active:opacity-80',
@@ -93,6 +93,7 @@ export function Dialog({
   footer,
   size = 'md',
   hideTitle = false,
+  className = '',
 }: {
   open: boolean;
   onClose: () => void;
@@ -102,6 +103,7 @@ export function Dialog({
   footer?: ComponentChildren;
   size?: 'sm' | 'md' | 'lg';
   hideTitle?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -133,6 +135,7 @@ export function Dialog({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      aria-modal="true"
       aria-describedby={description ? descId : undefined}
       onCancel={(e) => {
         e.preventDefault();
@@ -141,7 +144,7 @@ export function Dialog({
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
-      class={`m-auto max-h-[min(88dvh,860px)] w-[calc(100%-1.5rem)] ${width} overflow-hidden rounded-md border border-divider bg-elevated p-0 shadow-float backdrop:animate-fade-in open:animate-pop-in`}
+      class={`m-auto max-h-[min(88dvh,860px)] w-[calc(100%-1.5rem)] ${width} overflow-hidden rounded-md border border-divider bg-elevated p-0 shadow-float backdrop:animate-fade-in open:animate-pop-in ${className}`}
     >
       {open && (
         <div class="flex max-h-[min(88dvh,860px)] flex-col">
@@ -405,12 +408,12 @@ export function PriorityBadge({ priority, compact = false }: { priority: Priorit
 }
 
 export const CATEGORY_DOT: Record<CategoryColor, string> = {
-  blue: 'bg-[#0070f3]',
-  violet: 'bg-[#7928ca]',
-  teal: 'bg-[#0a9e86]',
-  pink: 'bg-[#eb367f]',
-  amber: 'bg-[#f5a623]',
-  gray: 'bg-[#8f8f8f]',
+  blue: 'bg-[var(--category-work)]',
+  violet: 'bg-[var(--category-product)]',
+  teal: 'bg-accent',
+  pink: 'bg-[var(--priority-high)]',
+  amber: 'bg-[var(--category-personal)]',
+  gray: 'bg-secondary',
 };
 
 export function CategoryTag({ category }: { category: Category | undefined | null }) {
@@ -487,8 +490,8 @@ export function CompleteToggle({ task, onToggle, blocked }: { task: Task; onTogg
         e.stopPropagation();
         onToggle();
       }}
-      class={`group/check relative inline-flex size-[22px] shrink-0 items-center justify-center rounded-[7px] border-2 transition-[background-color,border-color,transform] duration-150 active:scale-90 ${
-        done ? 'border-brand bg-brand text-white' : `${RING[task.priority]} ${blocked || perpetual ? 'border-dashed' : ''} hover:bg-hover`
+      class={`group/check relative inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-[background-color,border-color,transform] duration-150 active:scale-90 ${
+        done ? 'border-brand bg-brand text-on-inverse' : `${RING[task.priority]} ${blocked || perpetual ? 'border-dashed' : ''} hover:bg-hover`
       }`}
     >
       <Icon name="check" size={13} class={done ? '' : 'opacity-0 transition-opacity group-hover/check:opacity-50'} />
