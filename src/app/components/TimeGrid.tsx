@@ -55,7 +55,15 @@ export interface TimeGridProps {
   /** A task dropped from outside the grid at `start`. */
   onDropExternal: (task: Task, start: number) => void;
   renderAllDay: (task: Task) => ComponentChildren;
+  /** Draw the rounded card border. Off when the grid sits inside another card (Day view). Defaults to on. */
+  framed?: boolean;
+  /** Height of the grid in px. Defaults to 508. */
+  height?: number;
+  /** Scroll to this block and flash it. Bump `seq` to repeat for the same block. */
+  highlight?: { id: string; seq: number } | null;
 }
+
+const HIGHLIGHT_MS = 1600;
 
 type Gesture =
   | { kind: 'move'; task: Task; startMs: number; lenMin: number; grabMin: number; day: number; min: number; active: boolean; moved: boolean }
@@ -141,6 +149,24 @@ export function TimeGrid(props: TimeGridProps) {
     if (!el || colWidth == null) return;
     el.scrollLeft = Math.max(0, todayIndex) * colWidth;
   }, [colWidth, firstDay]);
+
+  // Bring a requested block into view (a third of the way down) and flash it.
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const highlight = props.highlight;
+  useEffect(() => {
+    const el = scroller.current;
+    if (!highlight || !el) return;
+    const block = el.querySelector<HTMLElement>(`[data-block="${CSS.escape(highlight.id)}"]`);
+    if (!block) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const top = el.scrollTop + block.getBoundingClientRect().top - el.getBoundingClientRect().top - (el.clientHeight - HEADER_H) / 3;
+    el.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' });
+    block.focus({ preventScroll: true });
+    setFocusId(highlight.id);
+    setFlashId(highlight.id);
+    const t = setTimeout(() => setFlashId(null), HIGHLIGHT_MS);
+    return () => clearTimeout(t);
+  }, [highlight?.seq]);
 
   /** The day column and minute under a pointer, unsnapped. */
   const locate = (clientX: number, clientY: number) => {
@@ -326,7 +352,7 @@ export function TimeGrid(props: TimeGridProps) {
   const ghostLen = ghostSpan ? Math.round((ghostSpan.end - ghostSpan.start) / MINUTE) : (dragGhost?.estimateMin ?? 60);
 
   return (
-    <div class="relative h-[508px] w-full overflow-hidden rounded-[16px] border border-divider bg-elevated">
+    <div class={`relative w-full overflow-hidden bg-elevated ${props.framed === false ? '' : 'rounded-[16px] border border-divider'}`} style={{ height: px(props.height ?? 508) }}>
       <div ref={scroller} class="size-full overflow-auto overscroll-contain" style={narrow ? { scrollSnapType: 'x mandatory', scrollPaddingLeft: px(GUTTER) } : undefined}>
         <div style={{ width: innerWidth }}>
           {/* Header and all-day row stay in the scroller so columns always line up. */}
@@ -338,7 +364,7 @@ export function TimeGrid(props: TimeGridProps) {
               {days.map((d, i) => (
                 <div key={d} class={`flex min-w-0 items-center border-l border-divider px-3 text-sm font-semibold tabular-nums ${i === todayIndex ? 'text-accent' : 'text-secondary'}`} style={{ scrollSnapAlign: narrow ? 'start' : undefined }}>
                   <span class="truncate">
-                    {formatWeekday(d)} {new Date(d).getDate()}
+                    {formatWeekday(d, days.length === 1 ? 'long' : 'short')} {new Date(d).getDate()}
                   </span>
                   {i === todayIndex && <span class="sr-only">, today</span>}
                 </div>
@@ -425,6 +451,8 @@ export function TimeGrid(props: TimeGridProps) {
                         top={top}
                         height={bottom - top}
                         dimmed={!!moving && !resizing}
+                        wide={days.length === 1}
+                        flash={flashId === b.task.id}
                         tabIndex={tabStop === b.task.id ? 0 : -1}
                         onPointerDown={(e) => startMove(e, b, day)}
                         onResizeStart={(e) => startResize(e, b, day)}
@@ -485,6 +513,10 @@ interface EventBlockProps {
   top: number;
   height: number;
   dimmed: boolean;
+  /** Single-day layout: title on the left, time range on the right. */
+  wide: boolean;
+  /** Briefly ring the block after the agenda points at it. */
+  flash: boolean;
   tabIndex: number;
   onPointerDown: (e: PointerEvent) => void;
   onResizeStart: (e: PointerEvent) => void;
@@ -493,16 +525,19 @@ interface EventBlockProps {
   onClick: () => void;
 }
 
-function EventBlock({ block, top, height, dimmed, tabIndex, onPointerDown, onResizeStart, onFocus, onKeyDown, onClick }: EventBlockProps) {
+function EventBlock({ block, top, height, dimmed, wide: wideProp, flash, tabIndex, onPointerDown, onResizeStart, onFocus, onKeyDown, onClick }: EventBlockProps) {
   const { task, start, end, lane, lanes } = block;
   const category = categoriesById.value.get(task.categoryId ?? '');
   const color = categoryColorVar(category);
   const h = Math.max(16, height - 2);
-  const showTime = h >= 35;
+  // Side-by-side overlaps are too narrow for the row layout.
+  const wide = wideProp && lanes === 1;
+  const showTime = wide || h >= 35;
   const oneLine = h <= 24;
-  // Title lines that fit above the time (16px line height, 4px padding each side).
-  const lines = oneLine ? 1 : Math.max(1, Math.floor((h - 8 - (showTime ? 15 : 0)) / 16));
+  // Title lines that fit: the wide layout has a 20px line and the time beside it; otherwise 16px lines above the time.
+  const lines = oneLine ? 1 : wide ? Math.max(1, Math.floor((h - 8) / 20)) : Math.max(1, Math.floor((h - 8 - (showTime ? 15 : 0)) / 16));
   const done = isDone(task);
+  const layout = wide ? `flex-row justify-between gap-3 pr-3 ${oneLine ? 'items-center' : 'items-start py-1'}` : `flex-col pr-1.5 ${oneLine ? 'justify-center' : 'py-1'}`;
   return (
     <button
       type="button"
@@ -510,7 +545,7 @@ function EventBlock({ block, top, height, dimmed, tabIndex, onPointerDown, onRes
       tabIndex={tabIndex}
       aria-label={`${task.title}, ${formatWeekday(start, 'long')} ${rangeLabel(start, end)}${category ? `, ${category.name}` : ''}${done ? ', done' : ''}`}
       title={`${task.title} · ${rangeLabel(start, end)}`}
-      class={`absolute z-[5] flex cursor-grab flex-col overflow-hidden rounded-[6px] border-l-[3px] pr-1.5 pl-2 text-left transition-opacity select-none hover:z-20 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:cursor-grabbing ${oneLine ? 'justify-center' : 'py-1'} ${dimmed ? 'opacity-40' : ''} ${done ? 'opacity-60' : ''}`}
+      class={`absolute z-[5] flex cursor-grab overflow-hidden rounded-[6px] border-l-[3px] pl-2 text-left transition-[opacity,box-shadow] select-none hover:z-20 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:cursor-grabbing ${layout} ${dimmed ? 'opacity-40' : ''} ${done ? 'opacity-60' : ''} ${flash ? 'z-20 ring-2 ring-accent' : ''}`}
       style={blockStyle(top, height, lane, lanes, color)}
       onPointerDown={onPointerDown}
       onFocus={onFocus}
@@ -518,12 +553,12 @@ function EventBlock({ block, top, height, dimmed, tabIndex, onPointerDown, onRes
       onClick={onClick}
     >
       <span
-        class={`text-xs leading-4 font-semibold text-ink ${oneLine ? 'truncate' : 'overflow-hidden'} ${done ? 'line-through' : ''}`}
+        class={`min-w-0 font-semibold text-ink ${wide ? `text-sm ${oneLine ? 'leading-4' : 'leading-5'}` : 'text-xs leading-4'} ${oneLine ? 'truncate' : 'overflow-hidden'} ${done ? 'line-through' : ''}`}
         style={oneLine ? undefined : { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines }}
       >
         {task.title}
       </span>
-      {showTime && <span class="text-[11px] leading-[15px] text-secondary tabular-nums">{formatTime(start)}</span>}
+      {showTime && (wide ? <span class={`shrink-0 text-xs whitespace-nowrap text-secondary tabular-nums ${oneLine ? 'leading-4' : 'leading-5'}`}>{rangeLabel(start, end)}</span> : <span class="text-[11px] leading-[15px] text-secondary tabular-nums">{formatTime(start)}</span>)}
       <span aria-hidden="true" class="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize touch-none" onPointerDown={onResizeStart} />
     </button>
   );

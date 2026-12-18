@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { TimeGrid } from '../components/TimeGrid';
+import { TimeGrid, type TimeGridProps } from '../components/TimeGrid';
+import { type AgendaItem, agendaSummary, agendaTitle, dayAgenda, durationLabel } from '../lib/agenda';
 import {
   DAY,
   addDays,
@@ -157,6 +158,17 @@ export function Calendar() {
         : formatWeekRange(weekStart.getTime(), addDays(weekStart, 6).getTime());
 
   const dnd = { dragId, setDragId, dragTask };
+  const gridProps: GridProps = {
+    tasks: scheduled,
+    external: dnd,
+    onOpen: (t) => openTask(t.id),
+    onMove: placeOnGrid,
+    onResize: resizeOnGrid,
+    onMoveAllDay: (t, day) => moveTaskTo(t, day, true),
+    onCreate: (startAt, dueAt) => newTask({ startAt, dueAt, allDay: false }),
+    onDropExternal: placeOnGrid,
+    renderAllDay: (t) => <Chip task={t} dnd={dnd} compact />,
+  };
 
   return (
     <div>
@@ -186,21 +198,18 @@ export function Calendar() {
 
       {shown === 'month' ? (
         <MonthGrid cursor={cursor} tasks={scheduled} weekStart={s.settings.weekStart} dnd={dnd} pickedDay={pickedDay} onPickDay={(d) => setPickedDay(d)} />
+      ) : shown === 'day' ? (
+        <DayLayout
+          day={startOfDay(cursor).getTime()}
+          tasks={scheduled}
+          grid={gridProps}
+          stacked={threeDay}
+          mobile={dayOnly}
+          onSchedule={(day) => (unscheduled.length ? setUnscheduledOpen(true) : newTask({ dueAt: day, allDay: true }))}
+        />
       ) : (
         <div class="w-full max-w-[1062px]">
-          <TimeGrid
-            days={shown === 'day' ? [startOfDay(cursor).getTime()] : Array.from({ length: 7 }, (_, i) => addDays(weekStart, i).getTime())}
-            visibleDays={shown === 'week' && threeDay ? 3 : undefined}
-            tasks={scheduled}
-            external={dnd}
-            onOpen={(t) => openTask(t.id)}
-            onMove={placeOnGrid}
-            onResize={resizeOnGrid}
-            onMoveAllDay={(t, day) => moveTaskTo(t, day, true)}
-            onCreate={(startAt, dueAt) => newTask({ startAt, dueAt, allDay: false })}
-            onDropExternal={placeOnGrid}
-            renderAllDay={(t) => <Chip task={t} dnd={dnd} compact />}
-          />
+          <TimeGrid {...gridProps} days={Array.from({ length: 7 }, (_, i) => addDays(weekStart, i).getTime())} visibleDays={threeDay ? 3 : undefined} />
         </div>
       )}
       <p class="mt-3 text-[13px] text-secondary">Drag a task to reschedule it or select an empty slot to add a task.</p>
@@ -215,6 +224,91 @@ export function Calendar() {
         </div>
       </div>}
     </div>
+  );
+}
+
+type GridProps = Omit<TimeGridProps, 'days'>;
+
+/* ---------------- Day ---------------- */
+
+const COMPACT_GRID_PX = 280;
+/** The 508px card minus its 1px top and bottom border, so the grid isn't clipped. */
+const CARD_INNER_PX = 506;
+
+/**
+ * The day's grid beside its agenda in one card. Below 1100px the agenda moves under the grid;
+ * below 768px it comes first and the grid starts as a short timeline that can be expanded.
+ */
+function DayLayout({ day, tasks, grid, stacked, mobile, onSchedule }: { day: number; tasks: Task[]; grid: GridProps; stacked: boolean; mobile: boolean; onSchedule: (day: number) => void }) {
+  const [highlight, setHighlight] = useState<{ id: string; seq: number } | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const items = dayAgenda(tasks, day);
+  const show = (id: string) => {
+    if (mobile) setExpanded(true);
+    setHighlight((h) => ({ id, seq: (h?.seq ?? 0) + 1 }));
+  };
+  return (
+    <div class="w-full max-w-[1062px]">
+      <div class={`flex overflow-hidden rounded-[16px] border border-divider bg-elevated ${stacked ? 'flex-col' : 'h-[508px] flex-row'}`}>
+        <div class={`min-w-0 flex-1 ${mobile ? 'order-2' : ''}`}>
+          {mobile && (
+            <div class="flex items-center justify-between border-b border-divider py-1.5 pr-2 pl-4">
+              <span class="text-[13px] font-semibold text-secondary">Timeline</span>
+              <Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls="day-grid" onClick={() => setExpanded((e) => !e)}>
+                {expanded ? 'Collapse' : 'Expand'}
+              </Button>
+            </div>
+          )}
+          <div id="day-grid">
+            <TimeGrid {...grid} days={[day]} framed={false} height={mobile && !expanded ? COMPACT_GRID_PX : stacked ? 508 : CARD_INNER_PX} highlight={highlight} />
+          </div>
+        </div>
+        <DayAgenda
+          day={day}
+          items={items}
+          onShow={show}
+          onSchedule={() => onSchedule(day)}
+          class={stacked ? `border-divider ${mobile ? 'order-1 border-b' : 'border-t'}` : 'w-[302px] shrink-0 border-l border-divider'}
+        />
+      </div>
+    </div>
+  );
+}
+
+function DayAgenda({ day, items, onShow, onSchedule, class: cls }: { day: number; items: AgendaItem[]; onShow: (id: string) => void; onSchedule: () => void; class: string }) {
+  const schedule = (
+    <Button icon="plus" class="mt-4 h-[42px] w-full shrink-0" onClick={onSchedule}>
+      Schedule task
+    </Button>
+  );
+  return (
+    <section aria-labelledby="agenda-title" class={`flex min-h-0 flex-col p-[21px] ${cls}`}>
+      <h3 id="agenda-title" class="text-lg leading-6 font-semibold">{agendaTitle(day)}</h3>
+      {items.length === 0 ? (
+        <div class="flex flex-1 flex-col justify-center py-6 text-center">
+          <p class="text-[15px] font-semibold">Nothing scheduled</p>
+          <p class="mt-1 text-[13px] text-secondary">Select a time on the grid or schedule a task.</p>
+        </div>
+      ) : (
+        <>
+          <p class="mt-1 text-[13px] text-secondary">{agendaSummary(items)}</p>
+          <ul class="-mx-1 mt-3 min-h-0 flex-1 divide-y divide-divider overflow-y-auto px-1">
+            {items.map(({ task, start, minutes }) => (
+              <li key={task.id}>
+                <button type="button" class="flex w-full items-center gap-3 rounded-sm py-3 text-left hover:bg-hover/60 focus-visible:outline-2 focus-visible:outline-ring" aria-label={`${task.title}, ${formatTime(start)}, ${durationLabel(minutes)}. Show on the grid`} onClick={() => onShow(task.id)}>
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-[13px] leading-4 font-semibold text-secondary tabular-nums">{formatTime(start)}</span>
+                    <span class={`mt-0.5 block truncate text-[15px] leading-5 font-semibold ${isDone(task) ? 'text-mute line-through' : ''}`}>{task.title}</span>
+                  </span>
+                  <span class="shrink-0 text-xs text-secondary tabular-nums">{durationLabel(minutes)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {schedule}
+    </section>
   );
 }
 
