@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { TimeGrid } from '../components/TimeGrid';
 import {
   DAY,
-  HOUR,
-  MINUTE,
   addDays,
   addMonths,
   dateKey,
   formatDateLong,
-  formatHour,
   formatMonthYear,
   formatTime,
   formatWeekday,
@@ -20,13 +18,48 @@ import {
 } from '../lib/dates';
 import { commit, liveTasks, state, truncate } from '../lib/store';
 import { isDone, isOverdue, sortTasks } from '../lib/tasks';
+import { movePatch, resizePatch, schedulePatch, taskSpan } from '../lib/time-grid';
 import type { Task } from '../lib/types';
 import { getParam, newTask, openTask, setParams } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
-import { Button, CATEGORY_DOT, categoryColorVar, IconButton, Segmented, px } from '../ui/primitives';
+import { Button, CATEGORY_DOT, categoryColorVar, IconButton, Segmented } from '../ui/primitives';
 
 type View = 'day' | 'week' | 'month';
-const HOUR_PX = 48;
+
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatches(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return matches;
+}
+
+const slot = (t: number) => `${formatWeekday(t)} ${formatTime(t)}`;
+
+/** Apply a time-grid change as one undoable commit; the Undo toast rolls it back. */
+function patchTask(task: Task, label: string, patch: Partial<Task>) {
+  commit(label, (d) => {
+    const t = d.tasks.find((x) => x.id === task.id);
+    if (t) Object.assign(t, patch, { updatedAt: Date.now() });
+  });
+}
+
+/** Drop a task on the grid at `start`: undated tasks become a time block, dated ones keep their length and timing mode. */
+function placeOnGrid(task: Task, start: number) {
+  const fresh = state.value.tasks.find((t) => t.id === task.id) ?? task;
+  if (fresh.startAt == null && fresh.dueAt == null) patchTask(fresh, `Scheduled “${truncate(fresh.title)}” for ${slot(start)}`, schedulePatch(fresh, start));
+  else patchTask(fresh, `Moved “${truncate(fresh.title)}” to ${slot(start)}`, movePatch(fresh, start));
+}
+
+function resizeOnGrid(task: Task, end: number) {
+  const fresh = state.value.tasks.find((t) => t.id === task.id) ?? task;
+  const span = taskSpan(fresh);
+  patchTask(fresh, `“${truncate(fresh.title)}” now ends at ${formatTime(span ? Math.max(end, span.start) : end)}`, resizePatch(fresh, end));
+}
 
 function moveTaskTo(task: Task, when: number, allDay: boolean) {
   commit(`Scheduled “${truncate(task.title)}”`, (d) => {
@@ -60,12 +93,6 @@ function moveToDay(task: Task, day: number) {
   moveTaskTo(task, target.getTime(), false);
 }
 
-function span(t: Task): { start: number; end: number } | null {
-  const start = t.startAt ?? t.dueAt;
-  if (start == null) return null;
-  const end = t.startAt != null && t.dueAt != null && t.dueAt > t.startAt ? t.dueAt : start + (t.estimateMin ?? 30) * MINUTE;
-  return { start, end: Math.max(end, start + 20 * MINUTE) };
-}
 
 export function Calendar() {
   const s = state.value;
@@ -89,6 +116,11 @@ export function Calendar() {
     return () => document.removeEventListener('keydown', onKey);
   }, [unscheduledOpen]);
 
+  // Below 1100px the week shows three days at a time; below 768px it falls back to the Day view.
+  const threeDay = !useMedia('(min-width: 1100px)');
+  const dayOnly = !useMedia('(min-width: 768px)');
+  const shown: View = view === 'week' && dayOnly ? 'day' : view;
+
   const setView = (v: View) => {
     setViewState(v);
     setParams({ view: v });
@@ -98,8 +130,8 @@ export function Calendar() {
     setParams({ date: dateKey(t) });
   };
   const step = (dir: 1 | -1) => {
-    if (view === 'day') setCursor(addDays(cursor, dir).getTime());
-    else if (view === 'week') setCursor(addDays(cursor, 7 * dir).getTime());
+    if (shown === 'day') setCursor(addDays(cursor, dir).getTime());
+    else if (shown === 'week') setCursor(addDays(cursor, 7 * dir).getTime());
     else setCursor(addMonths(startOfMonth(cursor), dir).getTime());
   };
 
@@ -118,9 +150,9 @@ export function Calendar() {
 
   const weekStart = startOfWeek(cursor, s.settings.weekStart);
   const title =
-    view === 'month'
+    shown === 'month'
       ? formatMonthYear(cursor)
-      : view === 'day'
+      : shown === 'day'
         ? formatDateLong(cursor)
         : formatWeekRange(weekStart.getTime(), addDays(weekStart, 6).getTime());
 
@@ -132,15 +164,15 @@ export function Calendar() {
         <h1 class="text-[31px] leading-tight font-bold tracking-[-0.035em]">Calendar</h1>
         <div class="flex flex-wrap items-center gap-3">
           <Button size="md" class="h-[38px] min-w-[170px] justify-between rounded-[9px] px-3" onClick={() => setUnscheduledOpen(true)}>Unscheduled {unscheduled.length}<span aria-hidden="true">›</span></Button>
-          <Segmented label="Calendar view" value={view} onChange={setView} className="h-[42px] w-[244px] justify-between rounded-[9px] p-[3px]" optionClassName="h-[34px] w-[78px] justify-center px-0" options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
+          <Segmented label="Calendar view" value={shown} onChange={setView} className="h-[42px] w-[244px] justify-between rounded-[9px] p-[3px]" optionClassName="h-[34px] w-[78px] justify-center px-0" options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
         </div>
       </div>
 
       <div class="mb-4 flex flex-wrap items-center gap-2.5">
         <Button size="sm" class="h-9 w-[78px]" onClick={() => { const now = startOfDay(Date.now()).getTime(); setCursor(now); setPickedDay(now); }}>Today</Button>
         <div class="flex gap-1">
-          <IconButton icon="chevronLeft" size="sm" label={`Previous ${view}`} class="size-9" onClick={() => step(-1)} />
-          <IconButton icon="chevronRight" size="sm" label={`Next ${view}`} class="size-9" onClick={() => step(1)} />
+          <IconButton icon="chevronLeft" size="sm" label={`Previous ${shown}`} class="size-9" onClick={() => step(-1)} />
+          <IconButton icon="chevronRight" size="sm" label={`Next ${shown}`} class="size-9" onClick={() => step(1)} />
         </div>
         <h2 class="ml-1 text-[21px] font-bold tracking-tight" aria-live="polite">{title}</h2>
         <fieldset class="ml-auto flex items-center gap-3">
@@ -152,18 +184,31 @@ export function Calendar() {
         </fieldset>
       </div>
 
-      {view === 'month' ? (
+      {shown === 'month' ? (
         <MonthGrid cursor={cursor} tasks={scheduled} weekStart={s.settings.weekStart} dnd={dnd} pickedDay={pickedDay} onPickDay={(d) => setPickedDay(d)} />
       ) : (
-        <div class="overflow-hidden rounded-md border border-divider bg-elevated">
-          <TimeGrid days={view === 'day' ? [startOfDay(cursor).getTime()] : Array.from({ length: 7 }, (_, i) => addDays(weekStart, i).getTime())} tasks={scheduled} dnd={dnd} />
+        <div class="w-full max-w-[1062px]">
+          <TimeGrid
+            days={shown === 'day' ? [startOfDay(cursor).getTime()] : Array.from({ length: 7 }, (_, i) => addDays(weekStart, i).getTime())}
+            visibleDays={shown === 'week' && threeDay ? 3 : undefined}
+            tasks={scheduled}
+            external={dnd}
+            onOpen={(t) => openTask(t.id)}
+            onMove={placeOnGrid}
+            onResize={resizeOnGrid}
+            onMoveAllDay={(t, day) => moveTaskTo(t, day, true)}
+            onCreate={(startAt, dueAt) => newTask({ startAt, dueAt, allDay: false })}
+            onDropExternal={placeOnGrid}
+            renderAllDay={(t) => <Chip task={t} dnd={dnd} compact />}
+          />
         </div>
       )}
       <p class="mt-3 text-[13px] text-secondary">Drag a task to reschedule it or select an empty slot to add a task.</p>
 
-      {unscheduledOpen && <div class="fixed inset-0 z-40 flex justify-end bg-black/40">
+      {/* While a task is dragged out of the drawer, the backdrop lets the drop through to the calendar. */}
+      {unscheduledOpen && <div class={`fixed inset-0 z-40 flex justify-end transition-colors ${dragId ? 'pointer-events-none bg-transparent' : 'bg-black/40'}`}>
         <button type="button" aria-label="Close unscheduled tasks" class="absolute inset-0 size-full cursor-default" onClick={() => setUnscheduledOpen(false)} />
-        <div role="dialog" aria-modal="true" aria-labelledby="unscheduled-title" class="relative flex h-full w-full max-w-[380px] flex-col border-l border-divider bg-panel shadow-float" onDragOver={(e) => { if (dragTask && (dragTask.dueAt != null || dragTask.startAt != null)) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (!dragTask) return; commit(`Unscheduled “${truncate(dragTask.title)}”`, (d) => { const t = d.tasks.find((x) => x.id === dragTask.id); if (t) Object.assign(t, { dueAt: null, startAt: null, allDay: false, recurrence: null, updatedAt: Date.now() }); }); setDragId(null); }}>
+        <div role="dialog" aria-modal="true" aria-labelledby="unscheduled-title" class="pointer-events-auto relative flex h-full w-full max-w-[380px] flex-col border-l border-divider bg-panel shadow-float" onDragOver={(e) => { if (dragTask && (dragTask.dueAt != null || dragTask.startAt != null)) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (!dragTask) return; commit(`Unscheduled “${truncate(dragTask.title)}”`, (d) => { const t = d.tasks.find((x) => x.id === dragTask.id); if (t) Object.assign(t, { dueAt: null, startAt: null, allDay: false, recurrence: null, updatedAt: Date.now() }); }); setDragId(null); }}>
           <div class="flex items-center justify-between border-b border-divider px-5 py-4"><h2 id="unscheduled-title" class="text-lg font-semibold">Unscheduled <span class="text-secondary">{unscheduled.length}</span></h2><IconButton icon="x" label="Close unscheduled tasks" onClick={() => setUnscheduledOpen(false)} /></div>
           {unscheduled.length === 0 ? <p class="px-5 py-8 text-center text-sm text-mute">Every open task has a date.</p> : <ul class="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">{unscheduled.map((t) => <li key={t.id}><Chip task={t} dnd={dnd} /></li>)}</ul>}
           <p class="border-t border-divider px-5 py-3 text-xs text-secondary">Drag a task onto the calendar to schedule it.</p>
@@ -355,185 +400,6 @@ function MonthGrid({ cursor, tasks, weekStart, dnd, pickedDay, onPickDay }: { cu
       </div>
       </div>
       {pickedDay != null && <div class="mt-3 min-[900px]:hidden"><MobileDayList day={pickedDay} tasks={tasks} dnd={dnd} /></div>}
-    </div>
-  );
-}
-
-/* ---------------- Day / week time grid ---------------- */
-
-function layoutDay(items: { task: Task; start: number; end: number }[]) {
-  // Greedy lanes for overlapping events.
-  const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
-  const lanes: number[] = [];
-  const placed = sorted.map((it) => {
-    let lane = lanes.findIndex((end) => end <= it.start);
-    if (lane === -1) {
-      lane = lanes.length;
-      lanes.push(it.end);
-    } else lanes[lane] = it.end;
-    return { ...it, lane };
-  });
-  return placed.map((p) => ({ ...p, lanes: Math.max(1, lanes.length) }));
-}
-
-function TimeGrid({ days, tasks, dnd }: { days: number[]; tasks: Task[]; dnd: Dnd }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const [now, setNow] = useState(Date.now());
-  const [ghost, setGhost] = useState<{ day: number; minutes: number } | null>(null);
-  const [overAllDay, setOverAllDay] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 7 * HOUR_PX - 12;
-    const t = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-
-  const cols = `56px repeat(${days.length}, minmax(0, 1fr))`;
-  const minutesFromEvent = (e: DragEvent | MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const m = ((e.clientY - r.top) / HOUR_PX) * 60;
-    return Math.max(0, Math.min(23 * 60 + 45, Math.round(m / 15) * 15));
-  };
-
-  return (
-    <div ref={scroller} class="relative max-h-[calc(100dvh-210px)] min-h-[500px] overflow-auto overscroll-contain">
-      <div class={days.length > 1 ? 'min-w-[600px]' : undefined}>
-        {/* Keep header and all-day row in the same scroll container so scrollbar width never offsets columns. */}
-        <div class="sticky top-0 z-30 bg-surface">
-          {/* Header */}
-          <div class="grid border-b border-divider bg-panel" style={{ gridTemplateColumns: cols }}>
-            <div />
-            {days.map((d) => (
-              <div key={d} class="min-w-0 border-l border-divider px-2 py-1.5 text-center">
-                <span class="block text-[11px] text-secondary uppercase">{formatWeekday(d)}</span>
-                <span class={`mt-0.5 inline-flex size-7 items-center justify-center rounded-full text-sm tabular-nums ${isSameDay(d, now) ? 'bg-inverse font-semibold text-on-inverse' : ''}`}>
-                  {new Date(d).getDate()}
-                </span>
-              </div>
-            ))}
-          </div>
-          {/* All-day row */}
-          <div class="grid border-b border-divider bg-surface" style={{ gridTemplateColumns: cols }}>
-            <div class="flex items-center justify-end py-1.5 pr-2 pl-1 text-right text-[10px] leading-tight text-mute">All day</div>
-            {days.map((d) => {
-              const list = tasks.filter((t) => t.allDay && t.dueAt != null && isSameDay(t.dueAt, d));
-              return (
-                // biome-ignore lint/a11y/noStaticElementInteractions: drop zone for mouse drag; keyboard users reschedule via the task editor.
-                <div
-                  key={d}
-                  class={`min-h-9 min-w-0 space-y-0.5 border-l border-divider p-1 ${overAllDay === d ? 'bg-accent-soft' : ''}`}
-                  onDragOver={(e) => {
-                    if (!dnd.dragId) return;
-                    e.preventDefault();
-                    setOverAllDay(d);
-                  }}
-                  onDragLeave={() => setOverAllDay(null)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (dnd.dragTask) moveTaskTo(dnd.dragTask, d, true);
-                    dnd.setDragId(null);
-                    setOverAllDay(null);
-                  }}
-                >
-                  {list.map((t) => (
-                    <Chip key={t.id} task={t} dnd={dnd} compact />
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        {/* Hours */}
-        <div class="grid" style={{ gridTemplateColumns: cols, height: px(24 * HOUR_PX) }}>
-          <div class="relative">
-            {Array.from({ length: 24 }, (_, h) => (
-              <span key={h} class="absolute right-2 -translate-y-1/2 text-[10px] text-mute tabular-nums" style={{ top: px(h * HOUR_PX) }}>
-                {h === 0 ? '' : formatHour(h)}
-              </span>
-            ))}
-          </div>
-          {days.map((d) => {
-            const items = tasks
-              .filter((t) => !t.allDay)
-              .map((t) => ({ task: t, ...(span(t) ?? { start: 0, end: 0 }) }))
-              .filter((it) => it.end > d && it.start < d + DAY);
-            const placed = layoutDay(items);
-            return (
-              // biome-ignore lint/a11y/noStaticElementInteractions: click-to-create and drop zone are mouse shortcuts; keyboard users use New Task and the task editor.
-              // biome-ignore lint/a11y/useKeyWithClickEvents: see above.
-              <div
-                key={d}
-                class="relative min-w-0 border-l border-divider bg-[repeating-linear-gradient(to_bottom,transparent_0,transparent_47px,var(--divider)_47px,var(--divider)_48px)]"
-                onClick={(e) => {
-                  if (e.target !== e.currentTarget) return;
-                  const m = minutesFromEvent(e);
-                  const start = d + m * MINUTE;
-                  newTask({ startAt: start, dueAt: start + HOUR, allDay: false });
-                }}
-                onDragOver={(e) => {
-                  if (!dnd.dragId) return;
-                  e.preventDefault();
-                  const m = minutesFromEvent(e);
-                  if (ghost?.day !== d || ghost.minutes !== m) setGhost({ day: d, minutes: m });
-                }}
-                onDragLeave={(e) => {
-                  if (e.target === e.currentTarget) setGhost(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const m = minutesFromEvent(e);
-                  if (dnd.dragTask) moveTaskTo(dnd.dragTask, d + m * MINUTE, false);
-                  dnd.setDragId(null);
-                  setGhost(null);
-                }}
-              >
-                {isSameDay(d, now) && (
-                  <div class="pointer-events-none absolute right-0 left-0 z-10 h-px bg-danger" style={{ top: px(((now - d) / HOUR) * HOUR_PX) }} aria-hidden="true">
-                    <span class="absolute -top-1 -left-1 size-2 rounded-full bg-danger" />
-                  </div>
-                )}
-                {ghost?.day === d && (
-                  <div class="pointer-events-none absolute right-1 left-1 z-10 rounded-[4px] border border-dashed border-accent bg-accent-soft/70 px-1.5 text-[11px] text-accent" style={{ top: px((ghost.minutes / 60) * HOUR_PX), height: px(HOUR_PX / 2) }}>
-                    {formatTime(d + ghost.minutes * MINUTE)}
-                  </div>
-                )}
-                {placed.map(({ task, start, end, lane, lanes }) => {
-                  const top = Math.max(0, ((start - d) / HOUR) * HOUR_PX);
-                  const bottom = Math.min(24 * HOUR_PX, ((end - d) / HOUR) * HOUR_PX);
-                  const cat = task.categoryId ? state.value.categories.find((c) => c.id === task.categoryId) : null;
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      draggable
-                      onDragStart={(e) => {
-                        dnd.setDragId(task.id);
-                        e.dataTransfer?.setData('text/plain', task.id);
-                      }}
-                      onDragEnd={() => {
-                        dnd.setDragId(null);
-                        setGhost(null);
-                      }}
-                      onClick={() => openTask(task.id)}
-                      class={`absolute z-[5] flex cursor-grab flex-col overflow-hidden rounded-[4px] border px-1.5 py-0.5 text-left text-[11px] leading-tight shadow-[0_1px_1px_rgb(0_0_0/0.04)] transition-opacity hover:z-20 hover:shadow-float active:cursor-grabbing ${
-                        isOverdue(task) ? 'border-danger/40 bg-danger-soft' : isDone(task) ? 'border-divider bg-panel text-mute' : 'border-divider bg-elevated'
-                      } ${dnd.dragId === task.id ? 'opacity-40' : ''}`}
-                      style={{ top: px(top), height: px(Math.max(20, bottom - top - 2)), left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}
-                      title={`${task.title} · ${formatTime(start)}`}
-                    >
-                      <span class="flex items-center gap-1 font-medium">
-                        <span class={`size-1.5 shrink-0 rounded-full ${cat ? CATEGORY_DOT[cat.color] : 'bg-mute'}`} aria-hidden="true" />
-                        <span class={`truncate ${isDone(task) ? 'line-through' : ''}`}>{task.title}</span>
-                      </span>
-                      {bottom - top > 30 && <span class="text-mute tabular-nums">{formatTime(start)}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-      </div>
     </div>
   );
 }

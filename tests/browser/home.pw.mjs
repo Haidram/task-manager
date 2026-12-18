@@ -294,25 +294,22 @@ test('weekly calendar header, all-day row, and hour columns stay aligned', async
   await page.goto('/app/calendar?view=week');
   await expect(page.getByRole('heading', { name: 'Calendar', level: 1 })).toBeVisible();
 
-  const allDayRow = page.getByText('All day', { exact: true }).locator('..');
-  const headerRow = allDayRow.locator('xpath=preceding-sibling::div[1]');
-  const hoursRow = allDayRow.locator('..').locator('xpath=following-sibling::div[1]');
-
-  const [headerBoxes, allDayBoxes, hoursBoxes] = await Promise.all([
-    headerRow.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),
-    allDayRow.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),
-    hoursRow.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),
-  ]);
-
-  expect(headerBoxes).toHaveLength(8);
-  expect(allDayBoxes).toHaveLength(8);
+  // Header and (when shown) all-day rows sit in a sticky block above the hours grid; every row has the gutter + 7 days.
+  const hoursRow = page.locator('[data-day]').first().locator('..');
+  const stickyRows = hoursRow.locator('xpath=preceding-sibling::div[1]').locator('> div');
+  const boxes = (row) => row.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+  const hoursBoxes = await boxes(hoursRow);
   expect(hoursBoxes).toHaveLength(8);
+  const rows = await stickyRows.count();
+  expect(rows).toBeGreaterThanOrEqual(1);
 
-  for (let i = 0; i < 8; i++) {
-    expect(Math.abs(headerBoxes[i].x - hoursBoxes[i].x)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(headerBoxes[i].width - hoursBoxes[i].width)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(allDayBoxes[i].x - hoursBoxes[i].x)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(allDayBoxes[i].width - hoursBoxes[i].width)).toBeLessThanOrEqual(0.5);
+  for (let r = 0; r < rows; r++) {
+    const rowBoxes = await boxes(stickyRows.nth(r));
+    expect(rowBoxes).toHaveLength(8);
+    for (let i = 0; i < 8; i++) {
+      expect(Math.abs(rowBoxes[i].x - hoursBoxes[i].x)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(rowBoxes[i].width - hoursBoxes[i].width)).toBeLessThanOrEqual(0.5);
+    }
   }
 });
 
