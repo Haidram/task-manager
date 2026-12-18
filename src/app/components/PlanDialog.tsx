@@ -4,7 +4,7 @@ import { suggestDayPlan, overlapsDayPlan, withDayPlanTime, type DayPlan, type Da
 import { commit, state } from '../lib/store';
 import { todayOverview } from '../lib/tasks';
 import { openTask, planOpen } from '../lib/ui-state';
-import { Button, Dialog, IconButton } from '../ui/primitives';
+import { Button, categoryColorVar, Dialog, IconButton } from '../ui/primitives';
 
 export function PlanDialog() {
   return planOpen.value ? <PlanInner /> : null;
@@ -183,14 +183,7 @@ function PlanTimePicker({ block, options, onTimeChange }: { block: DayPlanBlock;
 
 function planCategoryColor(categoryId: string | null) {
   const category = categoryId ? state.value.categories.find((item) => item.id === categoryId) : null;
-  const name = category?.name.toLowerCase() ?? '';
-  if (name.includes('work')) return 'var(--category-work)';
-  if (name.includes('product')) return 'var(--category-product)';
-  if (name.includes('personal')) return 'var(--category-personal)';
-  if (category?.color === 'blue') return 'var(--category-work)';
-  if (category?.color === 'violet') return 'var(--category-product)';
-  if (category?.color === 'amber' || category?.color === 'teal') return 'var(--category-personal)';
-  return 'var(--accent)';
+  return category ? categoryColorVar(category) : 'var(--accent)';
 }
 
 function durationText(minutes: number) {

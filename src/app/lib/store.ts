@@ -680,11 +680,21 @@ export function createTask(input: TaskInput, opts: { silent?: boolean; toastLabe
   return created as unknown as Task;
 }
 
+const CATEGORY_COLORS: Category['color'][] = ['blue', 'violet', 'amber', 'teal', 'pink', 'gray'];
+const NAMED_COLORS: Record<string, Category['color']> = { work: 'blue', product: 'violet', personal: 'amber' };
+
+/** Work, Product and Personal get their design colours; anything else gets the first colour not yet in use. */
+export function newCategoryColor(name: string, existing: readonly Category[]): Category['color'] {
+  const named = NAMED_COLORS[name.trim().toLowerCase()];
+  if (named) return named;
+  const used = new Set(existing.map((c) => c.color));
+  return CATEGORY_COLORS.find((c) => !used.has(c)) ?? CATEGORY_COLORS[existing.length % CATEGORY_COLORS.length] ?? 'gray';
+}
+
 export function createCategory(name: string): Category {
-  const colors: Category['color'][] = ['blue', 'violet', 'teal', 'pink', 'amber', 'gray'];
   const existing = state.value.categories.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
   if (existing) return existing;
-  const cat: Category = { id: uid(), name: name.trim(), color: colors[state.value.categories.length % colors.length] ?? 'gray' };
+  const cat: Category = { id: uid(), name: name.trim(), color: newCategoryColor(name, state.value.categories) };
   commit(null, (d) => {
     d.categories.push(cat);
   });

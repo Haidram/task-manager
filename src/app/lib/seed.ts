@@ -20,8 +20,8 @@ const CATEGORIES: Category[] = [
   { id: 'cat-work', name: 'Work', color: 'blue' },
   { id: 'cat-product', name: 'Product', color: 'violet' },
   { id: 'cat-marketing', name: 'Marketing', color: 'pink' },
-  { id: 'cat-personal', name: 'Personal', color: 'teal' },
-  { id: 'cat-health', name: 'Health', color: 'amber' },
+  { id: 'cat-personal', name: 'Personal', color: 'amber' },
+  { id: 'cat-health', name: 'Health', color: 'teal' },
 ];
 
 const TEAM: Member[] = [

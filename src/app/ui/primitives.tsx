@@ -418,6 +418,20 @@ export const CATEGORY_DOT: Record<CategoryColor, string> = {
   gray: 'bg-secondary',
 };
 
+/** The CSS colour of a category, from its stored colour, so every view agrees with the sidebar and Settings. */
+export const CATEGORY_COLOR: Record<CategoryColor, string> = {
+  blue: 'var(--category-work)',
+  violet: 'var(--category-product)',
+  teal: 'var(--accent)',
+  pink: 'var(--priority-high)',
+  amber: 'var(--category-personal)',
+  gray: 'var(--secondary)',
+};
+
+export function categoryColorVar(category: Category | undefined | null): string {
+  return category ? CATEGORY_COLOR[category.color] : 'var(--mute)';
+}
+
 export function CategoryTag({ category }: { category: Category | undefined | null }) {
   return (
     <span class="inline-flex min-w-0 items-center gap-1.5 text-xs text-secondary">

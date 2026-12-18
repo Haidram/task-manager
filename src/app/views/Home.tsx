@@ -8,7 +8,7 @@ import { isDone, sortTasks, todayOverview } from '../lib/tasks';
 import type { Task } from '../lib/types';
 import { openTask, planOpen } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
-import { Button, Card, CardHeader, CompleteToggle, EmptyState } from '../ui/primitives';
+import { Button, Card, CardHeader, CompleteToggle, categoryColorVar, EmptyState } from '../ui/primitives';
 
 function greeting(hour: number) {
   if (hour < 12) return 'Good morning';
@@ -109,7 +109,7 @@ function TodayTask({ task, featured = false, completed = false }: { task: Task; 
 
 function ScheduleRow({ task }: { task: Task }) {
   const at = (task.startAt ?? task.dueAt) as number;
-  const category = (task.categoryId ? state.value.categories.find((item) => item.id === task.categoryId)?.name : '')?.toLowerCase() ?? '';
-  const color = category.includes('work') ? 'var(--category-work)' : category.includes('product') ? 'var(--category-product)' : category.includes('personal') ? 'var(--category-personal)' : 'var(--accent)';
+  const category = task.categoryId ? state.value.categories.find((item) => item.id === task.categoryId) : null;
+  const color = category ? categoryColorVar(category) : 'var(--accent)';
   return <li class="flex items-center gap-3 py-3"><span class="w-[68px] shrink-0 text-xs tabular-nums text-secondary">{formatTime(at)}</span><span class="h-10 w-[3px] shrink-0 rounded-full" style={{ backgroundColor: color }} /><span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold">{task.title}</span><span class="text-xs text-secondary">{formatDuration(task.estimateMin ?? 30)}</span></span></li>;
 }

@@ -23,7 +23,7 @@ import { isDone, isOverdue, sortTasks } from '../lib/tasks';
 import type { Task } from '../lib/types';
 import { getParam, newTask, openTask, setParams } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
-import { Button, CATEGORY_DOT, IconButton, Segmented, px } from '../ui/primitives';
+import { Button, CATEGORY_DOT, categoryColorVar, IconButton, Segmented, px } from '../ui/primitives';
 
 type View = 'day' | 'week' | 'month';
 const HOUR_PX = 48;
@@ -147,7 +147,7 @@ export function Calendar() {
           <legend class="sr-only">Filter by category</legend>
           {(['work', 'product', 'personal'] as const).map((group) => {
             const active = visibleCategories[group];
-            return <button type="button" aria-pressed={active} key={group} onClick={() => setVisibleCategories((v) => ({ ...v, [group]: !v[group] }))} class={`inline-flex items-center gap-1.5 text-xs text-secondary transition-opacity ${active ? '' : 'opacity-40'}`}><span class={`size-[9px] rounded-full ${group === 'work' ? 'bg-[var(--category-work)]' : group === 'product' ? 'bg-[var(--category-product)]' : 'bg-[var(--category-personal)]'}`} />{group[0]?.toUpperCase()}{group.slice(1)}</button>;
+            return <button type="button" aria-pressed={active} key={group} onClick={() => setVisibleCategories((v) => ({ ...v, [group]: !v[group] }))} class={`inline-flex items-center gap-1.5 text-xs text-secondary transition-opacity ${active ? '' : 'opacity-40'}`}><span class="size-[9px] rounded-full" style={{ backgroundColor: legendColor(group) }} />{group[0]?.toUpperCase()}{group.slice(1)}</button>;
           })}
         </fieldset>
       </div>
@@ -213,14 +213,17 @@ function categoryGroup(name: string): 'work' | 'product' | 'personal' | null {
   return value === 'work' ? 'work' : value === 'product' ? 'product' : value === 'personal' ? 'personal' : null;
 }
 
+const LEGEND_DEFAULT = { work: 'var(--category-work)', product: 'var(--category-product)', personal: 'var(--category-personal)' } as const;
+
+/** The legend shows the colour of the user's own category with that name, falling back to the design colour. */
+function legendColor(group: keyof typeof LEGEND_DEFAULT): string {
+  const category = state.value.categories.find((c) => categoryGroup(c.name) === group);
+  return category ? categoryColorVar(category) : LEGEND_DEFAULT[group];
+}
+
 function categoryColor(task: Task): string {
   const category = task.categoryId ? state.value.categories.find((c) => c.id === task.categoryId) : null;
-  const group = categoryGroup(category?.name ?? '');
-  if (group === 'work') return 'var(--category-work)';
-  if (group === 'product') return 'var(--category-product)';
-  if (group === 'personal') return 'var(--category-personal)';
-  const colors: Record<string, string> = { blue: 'var(--category-work)', violet: 'var(--category-product)', teal: 'var(--accent)', pink: 'var(--priority-high)', amber: 'var(--category-personal)', gray: 'var(--secondary)' };
-  return colors[category?.color ?? ''] ?? 'var(--mute)';
+  return categoryColorVar(category);
 }
 
 function MonthChip({ task, dnd }: { task: Task; dnd: Dnd }) {
