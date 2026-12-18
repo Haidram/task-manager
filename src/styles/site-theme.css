@@ -33,6 +33,12 @@
   --category-work: #6eacff;
   --category-product: #ad91fe;
   --category-personal: #ffbd74;
+  --status-done-bg: light-dark(#e1f4ea, #123b30);
+  --status-done-text: light-dark(#0b7347, #64e7b5);
+  --status-in-progress-bg: light-dark(#e7f0fd, #16304a);
+  --status-in-progress-text: light-dark(#1d68c6, #6eacff);
+  --status-todo-bg: light-dark(#e9f1ed, #293937);
+  --status-todo-text: light-dark(#4b5f56, #a2b4af);
   --highlight: #12342b;
   --highlight-border: #26624c;
 }
@@ -65,6 +71,17 @@
   --color-violet-soft: var(--violet-soft);
   --color-inverse: var(--inverse);
   --color-on-inverse: var(--on-inverse);
+  --color-priority-high: var(--priority-high);
+  --color-priority-medium: var(--priority-medium);
+  --color-category-work: var(--category-work);
+  --color-category-product: var(--category-product);
+  --color-category-personal: var(--category-personal);
+  --color-status-done-bg: var(--status-done-bg);
+  --color-status-done-text: var(--status-done-text);
+  --color-status-in-progress-bg: var(--status-in-progress-bg);
+  --color-status-in-progress-text: var(--status-in-progress-text);
+  --color-status-todo-bg: var(--status-todo-bg);
+  --color-status-todo-text: var(--status-todo-text);
   --radius-sm: 9px;
   --radius-md: 16px;
   --radius-lg: 20px;

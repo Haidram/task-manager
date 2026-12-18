@@ -23,21 +23,9 @@ import { movePatch, resizePatch, schedulePatch, taskSpan } from '../lib/time-gri
 import type { Task } from '../lib/types';
 import { getParam, newTask, openTask, setParams } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
-import { Button, CATEGORY_DOT, categoryColorVar, IconButton, Segmented } from '../ui/primitives';
+import { Button, CATEGORY_DOT, categoryColorVar, IconButton, Segmented, useMedia } from '../ui/primitives';
 
 type View = 'day' | 'week' | 'month';
-
-function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const on = () => setMatches(mq.matches);
-    on();
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, [query]);
-  return matches;
-}
 
 const slot = (t: number) => `${formatWeekday(t)} ${formatTime(t)}`;
 

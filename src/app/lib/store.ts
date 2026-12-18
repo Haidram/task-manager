@@ -680,6 +680,23 @@ export function createTask(input: TaskInput, opts: { silent?: boolean; toastLabe
   return created as unknown as Task;
 }
 
+/** Copy a task as a new open task: same details and subtasks (unchecked), with no history. */
+export function duplicateTask(id: string): Task | null {
+  const t = tasksById.value.get(id);
+  if (!t) return null;
+  const { id: _id, seq: _seq, createdAt: _c, updatedAt: _u, position: _p, completedAt: _done, deletedAt: _d, seriesId: _s, ...rest } = structuredClone(t);
+  return createTask(
+    {
+      ...rest,
+      title: `${t.title} (copy)`,
+      status: t.status === 'done' ? 'todo' : t.status,
+      completions: [],
+      subtasks: t.subtasks.map((st) => ({ ...st, id: uid(), done: false, completedAt: null })),
+    },
+    { toastLabel: `Duplicated “${truncate(t.title)}”` },
+  );
+}
+
 const CATEGORY_COLORS: Category['color'][] = ['blue', 'violet', 'amber', 'teal', 'pink', 'gray'];
 const NAMED_COLORS: Record<string, Category['color']> = { work: 'blue', product: 'violet', personal: 'amber' };
 

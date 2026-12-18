@@ -60,13 +60,13 @@ test('quick add creates a task from natural language and undo removes it', async
 
   await page.goto('/app/tasks?q=Write%20test%20plan');
   await expect(page.getByRole('button', { name: 'Write test plan', exact: true })).toBeVisible();
-  const row = page.getByRole('listitem').filter({ hasText: 'Write test plan' });
+  const row = page.getByRole('row').filter({ hasText: 'Write test plan' });
   await expect(row).toContainText('High');
   await expect(row).toContainText('Work');
   await expect(row).toContainText('Tomorrow');
 
   await page.getByRole('button', { name: 'Actions for “Write test plan”' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(page.getByRole('button', { name: 'Write test plan', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Write test plan', exact: true })).toBeVisible();
@@ -76,10 +76,12 @@ test('quick entry matches the reference dimensions and keeps its footer at the b
   await page.goto('/login');
   await signIn(page, `quickentry-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await expect(dialog).toBeVisible();
+  // Measure after the pop-in animation, which scales the dialog up from 98%.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const modalBox = await dialog.boundingBox();
   const footerBox = await dialog.locator('#quick-add > div').nth(1).boundingBox();
   expect(modalBox?.width).toBe(680);
@@ -317,7 +319,7 @@ test('a single time is a deadline; switching to start & end offers duration pres
   await page.goto('/login');
   await signIn(page, `duration-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill('Design sync Friday 2pm');
@@ -355,7 +357,7 @@ test('switching a start & end task back to deadline keeps one time', async ({ pa
   await page.goto('/login');
   await signIn(page, `deadline-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill('Ship report Friday 10am');
@@ -378,7 +380,7 @@ test('editing an all-day task can switch to start & end with duration presets', 
   await page.goto('/login');
   await signIn(page, `edit-duration-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const quick = page.getByRole('dialog', { name: 'Add task' });
   await quick.getByLabel('Task').fill('Plan offsite tomorrow');
   const created = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
@@ -408,7 +410,7 @@ test('date presets set today, tomorrow or a picked date and keep the time', asyn
   await page.goto('/login');
   await signIn(page, `date-presets-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const quick = page.getByRole('dialog', { name: 'Add task' });
   await quick.getByLabel('Task').fill('Call vendor');
   await quick.getByRole('button', { name: 'Add details' }).click();
@@ -451,7 +453,7 @@ test('time presets set the due time or the start time and keep the duration', as
   await page.goto('/login');
   await signIn(page, `time-presets-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const quick = page.getByRole('dialog', { name: 'Add task' });
   await quick.getByLabel('Task').fill('Pay rent');
   await quick.getByRole('button', { name: 'Add details' }).click();

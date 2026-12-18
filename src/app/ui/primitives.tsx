@@ -8,6 +8,19 @@ import { Icon, type IconName } from './icons';
 /** Preact 11 no longer appends "px" to numeric style values, so lengths must be strings. */
 export const px = (n: number) => `${n}px`;
 
+/** Tracks a CSS media query, e.g. useMedia('(max-width: 767px)'). */
+export function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatches(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return matches;
+}
+
 /* ---------------- Buttons ---------------- */
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -491,8 +504,11 @@ const RING: Record<Priority, string> = {
   low: 'border-mute',
 };
 
-/** Completion checkbox. The ring colour shows priority; dashed means perpetual or blocked. */
-export function CompleteToggle({ task, onToggle, blocked }: { task: Task; onToggle: () => void; blocked?: boolean }) {
+/**
+ * Completion checkbox. The ring colour shows priority (or is neutral where a priority column sits beside it);
+ * dashed means perpetual or blocked.
+ */
+export function CompleteToggle({ task, onToggle, blocked, neutral = false }: { task: Task; onToggle: () => void; blocked?: boolean; neutral?: boolean }) {
   const done = task.status === 'done';
   const perpetual = task.type === 'perpetual';
   const label = perpetual ? `Log completion of “${task.title}”` : done ? `Reopen “${task.title}”` : `Complete “${task.title}”`;
@@ -509,7 +525,7 @@ export function CompleteToggle({ task, onToggle, blocked }: { task: Task; onTogg
         onToggle();
       }}
       class={`group/check relative inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-[background-color,border-color,transform] duration-150 active:scale-90 ${
-        done ? 'border-brand bg-brand text-on-inverse' : `${RING[task.priority]} ${blocked || perpetual ? 'border-dashed' : ''} hover:bg-hover`
+        done ? 'border-brand bg-brand text-on-inverse' : `${neutral ? 'border-secondary' : RING[task.priority]} ${blocked || perpetual ? 'border-dashed' : ''} hover:bg-hover`
       }`}
     >
       <Icon name="check" size={13} class={done ? '' : 'opacity-0 transition-opacity group-hover/check:opacity-50'} />
