@@ -161,7 +161,7 @@ export function Calendar() {
   return (
     <div>
       <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-[31px] leading-tight font-bold tracking-[-0.035em]">Calendar</h1>
+        <h1 class="text-[31px] leading-tight font-bold tracking-[-0.035em] max-sm:sr-only">Calendar</h1>
         <div class="flex flex-wrap items-center gap-3">
           <Button size="md" class="h-[38px] min-w-[170px] justify-between rounded-[9px] px-3" onClick={() => setUnscheduledOpen(true)}>Unscheduled {unscheduled.length}<span aria-hidden="true">›</span></Button>
           <Segmented label="Calendar view" value={shown} onChange={setView} className="h-[42px] w-[244px] justify-between rounded-[9px] p-[3px]" optionClassName="h-[34px] w-[78px] justify-center px-0" options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />

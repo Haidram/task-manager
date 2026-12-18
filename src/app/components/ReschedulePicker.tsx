@@ -13,13 +13,27 @@ export function rescheduleOptions(now = Date.now()) {
   ];
 }
 
-export function ReschedulePicker({ onPick, onCustom, label = 'Reschedule' }: { onPick: (day: Date, when: string) => void; onCustom: () => void; label?: string }) {
+export function ReschedulePicker({
+  onPick,
+  onCustom,
+  label = 'Reschedule',
+  triggerClass,
+  sheet = false,
+}: {
+  onPick: (day: Date, when: string) => void;
+  onCustom: () => void;
+  label?: string;
+  triggerClass?: string;
+  /** Open as a bottom sheet on phones. */
+  sheet?: boolean;
+}) {
   return (
     <Popover
       label="Reschedule"
       width={220}
+      sheet={sheet}
       trigger={(p) => (
-        <button type="button" class={buttonClass('secondary', 'sm', 'font-semibold')} aria-label={label} {...p}>
+        <button type="button" class={triggerClass ?? buttonClass('secondary', 'sm', 'font-semibold')} aria-label={label} {...p}>
           Reschedule
         </button>
       )}

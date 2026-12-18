@@ -88,6 +88,8 @@ function fmt(opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
 }
 
 export const formatTime = (t: number) => fmt({ hour: 'numeric', minute: '2-digit' }).format(t);
+/** "11 AM" on the hour, "11:30 AM" otherwise. */
+export const formatTimeShort = (t: number) => (new Date(t).getMinutes() === 0 ? fmt({ hour: 'numeric' }).format(t) : formatTime(t));
 export const formatDate = (t: number) => fmt({ month: 'short', day: 'numeric' }).format(t);
 export const formatDateLong = (t: number) => fmt({ weekday: 'long', month: 'long', day: 'numeric' }).format(t);
 export const formatDateTime = (t: number) =>

@@ -3,10 +3,12 @@ import { useEffect, useRef } from 'preact/hooks';
 import { checkReminders, loadError, state, syncStatus, toast, undo, updateSettings } from '../lib/store';
 import { editor, mobileNavOpen, openQuickAdd, openTask, paletteOpen, planOpen, quickAddOpen, shortcutsOpen } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
-import { Button, CATEGORY_DOT, IconButton, Kbd } from '../ui/primitives';
+import { Button, CATEGORY_DOT, IconButton, Kbd, useMedia } from '../ui/primitives';
 import { counts as inboxCounts, loadBadge } from '../lib/inbox';
+import { MOBILE_QUERY, watchSoftKeyboard } from '../lib/mobile';
 import { CommandPalette } from './CommandPalette';
 import { NotificationsMenu, ProfileMenu } from './HeaderMenus';
+import { HomeFab, MOBILE_ACTION, MobileActionBar, MobileTabBar, PAGE_TITLE } from './MobileChrome';
 import { PlanDialog, ShortcutsDialog, Toaster } from './Overlays';
 import { QuickAdd } from './QuickAdd';
 import { TaskEditor } from './TaskEditor';
@@ -34,6 +36,7 @@ function anyOverlayOpen() {
 export function Shell({ page, children }: { page: PageKey; children: ComponentChildren }) {
   const collapsed = state.value.settings.sidebarCollapsed;
   const gPressed = useRef(0);
+  const small = useMedia(MOBILE_QUERY);
 
   // Deep link: /app/tasks?task=ID opens the editor.
   useEffect(() => {
@@ -41,6 +44,8 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
     if (id) openTask(id);
     if (loadError.value) toast(loadError.value, { kind: 'error' });
   }, []);
+
+  useEffect(() => watchSoftKeyboard(), []);
 
   // Inbox badge count (counts-only, cached for 2 minutes). The Inbox page loads its own list.
   useEffect(() => {
@@ -136,21 +141,16 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
       <MobileDrawer page={page} />
 
       <div class="flex min-w-0 flex-1 flex-col">
-        <Topbar />
-        <main id="main" tabIndex={-1} class="min-w-0 flex-1 px-4 pt-2 pb-24 focus:outline-none sm:px-6 sm:pb-10 lg:px-10">
+        <Topbar page={page} />
+        <main id="main" tabIndex={-1} data-mobile-action={MOBILE_ACTION[page]} class="app-main min-w-0 flex-1 px-[18px] pt-2 pb-24 focus:outline-none sm:px-6 sm:pb-10 lg:px-10">
           <div class="mx-auto w-full max-w-[1320px]">{children}</div>
         </main>
       </div>
 
-      <button
-        type="button"
-        aria-label="Add task"
-        title="Add task"
-        onClick={() => openQuickAdd()}
-        class="fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 inline-flex size-14 items-center justify-center rounded-full bg-brand text-white shadow-float transition-[background-color,transform] duration-150 hover:bg-brand-hover active:scale-95 active:bg-brand-hover sm:hidden"
-      >
-        <Icon name="plus" size={24} />
-      </button>
+      {/* Phones: bottom tabs and one task-creation action per page (see MOBILE_ACTION). */}
+      {small && <MobileTabBar page={page} />}
+      {small && MOBILE_ACTION[page] === 'fab' && <HomeFab />}
+      {small && MOBILE_ACTION[page] === 'inline' && <MobileActionBar />}
 
       <TaskEditor />
       <QuickAdd />
@@ -279,14 +279,22 @@ function MobileDrawer({ page }: { page: PageKey }) {
   );
 }
 
-function Topbar() {
+function Topbar({ page }: { page: PageKey }) {
   return (
-    <header class="sticky top-0 z-30 flex h-[74px] items-center gap-2 border-b border-divider bg-surface/95 px-4 backdrop-blur-md sm:gap-3 sm:px-6 lg:px-10">
-      <IconButton icon="menu" label="Open navigation" class="shrink-0 lg:hidden" onClick={() => (mobileNavOpen.value = true)} />
+    <header
+      data-topbar
+      class="sticky top-0 z-30 flex h-[74px] items-center gap-2 border-b border-divider bg-surface/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-md max-sm:h-[calc(68px+env(safe-area-inset-top))] max-sm:gap-1 max-sm:border-transparent max-sm:pr-3.5 max-sm:pl-[18px] sm:gap-3 sm:px-6 lg:px-10"
+    >
+      <IconButton icon="menu" label="Open navigation" class="shrink-0 max-sm:hidden lg:hidden" onClick={() => (mobileNavOpen.value = true)} />
+      {/* Phones: the page title sits in the header (each page keeps its own h1 for assistive tech). */}
+      <p aria-hidden="true" class="min-w-0 flex-1 truncate text-[30px] leading-tight font-bold tracking-[-0.035em] sm:hidden">
+        {PAGE_TITLE[page]}
+      </p>
+      <IconButton icon="search" label="Search tasks and commands" class="size-11 shrink-0 sm:hidden [&>svg]:size-[22px]" onClick={() => (paletteOpen.value = true)} />
       <button
         type="button"
         onClick={() => (paletteOpen.value = true)}
-        class="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-sm border border-divider bg-elevated px-4 text-sm text-mute transition-colors hover:border-[color-mix(in_oklab,var(--divider),var(--ink)_25%)] sm:max-w-xl"
+        class="flex h-11 min-w-0 flex-1 items-center gap-3 max-sm:hidden rounded-sm border border-divider bg-elevated px-4 text-sm text-mute transition-colors hover:border-[color-mix(in_oklab,var(--divider),var(--ink)_25%)] sm:max-w-xl"
         aria-label="Search tasks and commands"
       >
         <Icon name="search" size={18} />

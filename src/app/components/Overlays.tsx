@@ -6,7 +6,7 @@ import { Dialog, Kbd } from '../ui/primitives';
 export function Toaster() {
   const list = toasts.value;
   return (
-    <div data-popover-safe class="pointer-events-none fixed right-0 bottom-0 z-[60] flex w-full max-w-sm flex-col gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div data-popover-safe data-toaster class="pointer-events-none fixed right-0 bottom-0 z-[60] flex w-full max-w-sm flex-col gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div aria-live="polite" class="flex flex-col gap-2">
         {list
           .filter((t) => t.kind !== 'error')

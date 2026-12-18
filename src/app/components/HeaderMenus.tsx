@@ -16,10 +16,11 @@ import {
   truncate,
   unreadCount,
 } from '../lib/store';
+import { MOBILE_QUERY, navigateFromSheet } from '../lib/mobile';
 import type { AppNotification } from '../lib/types';
 import { openTask, shortcutsOpen } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
-import { buttonClass, initials, Kbd, MenuItem, MenuSeparator, Popover, Skeleton } from '../ui/primitives';
+import { buttonClass, initials, Kbd, MenuItem, MenuSeparator, Popover, Skeleton, useMedia } from '../ui/primitives';
 import { ReschedulePicker, rescheduleOptions } from './ReschedulePicker';
 
 /** Shared surface for both header popovers: elevated card, hairline border, float shadow. */
@@ -43,28 +44,38 @@ export function ProfileMenu() {
   const email = s.profile.email;
   const [signingOut, setSigningOut] = useState(false);
   const sync = SYNC[syncStatus.value];
+  const small = useMedia(MOBILE_QUERY);
   const go = (close: () => void, href: string) => {
     close();
-    window.location.href = href;
+    if (small) navigateFromSheet(href);
+    else window.location.href = href;
+  };
+  const signOutNow = () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    void signOut();
   };
   return (
     <Popover
       label="Account"
       width={320}
       sheet
-      panelClass={`overflow-y-auto overscroll-contain p-2 ${SURFACE}`}
+      panelClass={`overflow-y-auto overscroll-contain ${small ? 'px-[18px] pt-2' : 'p-2'} ${SURFACE}`}
       trigger={(p) => (
         <button
           type="button"
           aria-label="Account menu"
-          class="inline-flex size-[42px] items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent transition-colors duration-150 hover:bg-hover"
+          class="inline-flex size-[42px] items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent transition-colors duration-150 hover:bg-hover max-sm:size-11 max-sm:rounded-[14px] max-sm:text-[15px]"
           {...p}
         >
           {initials(name)}
         </button>
       )}
     >
-      {(close) => (
+      {(close) =>
+        small ? (
+          <AccountSheet name={name} email={email} sync={sync} signingOut={signingOut} onClose={close} onGo={(href) => go(close, href)} onSignOut={signOutNow} />
+        ) : (
         <>
           <SheetHandle />
           <div class="flex items-center gap-3 px-3 pt-2.5 pb-3">
@@ -115,18 +126,89 @@ export function ProfileMenu() {
               danger
               class={MENU_ROW}
               disabled={signingOut}
-              onSelect={() => {
-                if (signingOut) return;
-                setSigningOut(true);
-                void signOut();
-              }}
+              onSelect={signOutNow}
             >
               {signingOut ? 'Signing out…' : 'Sign out'}
             </MenuItem>
           </div>
         </>
-      )}
+        )
+      }
     </Popover>
+  );
+}
+
+const SHEET_ROW = '-mx-2 min-h-[52px] w-[calc(100%+1rem)]! px-2! text-[16px]!';
+
+/** Phone layout of the account menu (Mobile UI v4, frame 03): a bottom sheet with full-width rows. */
+function AccountSheet({
+  name,
+  email,
+  sync,
+  signingOut,
+  onClose,
+  onGo,
+  onSignOut,
+}: {
+  name: string;
+  email: string;
+  sync: (typeof SYNC)[keyof typeof SYNC];
+  signingOut: boolean;
+  onClose: () => void;
+  onGo: (href: string) => void;
+  onSignOut: () => void;
+}) {
+  const chevron = <Icon name="chevronRight" size={18} class="text-secondary" />;
+  return (
+    <>
+      <SheetHandle />
+      <div class="flex items-center justify-between gap-3 pt-1">
+        <h2 class="text-[24px] font-bold tracking-[-0.03em]">Your account</h2>
+        <button type="button" aria-label="Close account menu" onClick={onClose} class="-mr-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink transition-colors hover:bg-hover">
+          <Icon name="x" size={20} />
+        </button>
+      </div>
+      <div class="flex items-start gap-4 pt-4 pb-5">
+        <span class="inline-flex size-[52px] shrink-0 items-center justify-center rounded-[14px] bg-accent-soft text-[17px] font-semibold text-accent" aria-hidden="true">
+          {initials(name)}
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="text-[17px] leading-snug font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{name}</p>
+          {email && <p class="mt-0.5 text-[15px] text-secondary [overflow-wrap:anywhere]">{email}</p>}
+          <p role="status" class={`mt-2 flex items-start gap-1.5 text-[14px] font-medium ${sync.cls}`}>
+            <Icon name={sync.icon} size={14} class={`mt-0.5 shrink-0 ${syncStatus.value === 'saving' ? 'motion-safe:animate-spin' : ''}`} />
+            <span>{sync.text}</span>
+          </p>
+        </div>
+      </div>
+      <div class="divide-y divide-divider border-t border-divider">
+        <MenuItem class={SHEET_ROW} hint={chevron} onSelect={() => onGo('/app/profile')}>
+          View profile
+        </MenuItem>
+        <MenuItem class={SHEET_ROW} hint={chevron} onSelect={() => onGo('/app/settings')}>
+          Settings
+        </MenuItem>
+        <MenuItem
+          class={SHEET_ROW}
+          hint={chevron}
+          onSelect={() => {
+            onClose();
+            shortcutsOpen.value = true;
+          }}
+        >
+          Keyboard shortcuts
+        </MenuItem>
+        <MenuItem class={SHEET_ROW} hint={chevron} onSelect={() => onGo('/app/trash')}>
+          Trash
+        </MenuItem>
+      </div>
+      {/* Sign out stands apart from the navigation rows. */}
+      <div class="mt-3 border-t border-divider pb-2">
+        <MenuItem danger class={SHEET_ROW} hint={chevron} disabled={signingOut} onSelect={onSignOut}>
+          {signingOut ? 'Signing out…' : 'Sign out'}
+        </MenuItem>
+      </div>
+    </>
   );
 }
 
@@ -205,6 +287,7 @@ function NotificationsPanel({ close }: { close: () => void }) {
 
   const notes = state.value.notifications;
   const unread = unreadCount.value;
+  const small = useMedia(MOBILE_QUERY);
   const all = groupNotifications(notes, tasksById.value, now);
   const visible = tab === 'unread' ? all.filter((g) => g.unread > 0) : all;
   const shown = showAll ? visible : visible.slice(0, PAGE);
@@ -248,38 +331,74 @@ function NotificationsPanel({ close }: { close: () => void }) {
 
   const rowProps = { now, close, refocus, expanded, toggle };
 
+  const markAll = unread > 0 && (
+    <button
+      type="button"
+      class="rounded-sm px-2 py-1 text-[13px] font-semibold text-accent transition-colors duration-150 hover:bg-hover max-sm:-mr-2 max-sm:min-h-11 max-sm:text-[15px]"
+      onClick={() => {
+        markAllRead();
+        refocus();
+      }}
+    >
+      Mark all as read
+    </button>
+  );
+  const moreActions = notes.length > 0 && (
+    <Popover
+      label="More notification actions"
+      width={220}
+      trigger={(p) => (
+        <button type="button" aria-label="More notification actions" title="More actions" class="inline-flex size-8 items-center justify-center rounded-sm text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink max-sm:size-11" {...p}>
+          <Icon name="more" size={18} />
+        </button>
+      )}
+    >
+      {(closeMenu) => (
+        <MenuItem
+          icon="trash"
+          danger
+          onSelect={() => {
+            closeMenu();
+            const n = state.value.notifications.length;
+            removeNotifications(
+              state.value.notifications.map((x) => x.id),
+              `Cleared ${n} notification${n === 1 ? '' : 's'}`,
+            );
+            refocus();
+          }}
+        >
+          Clear all
+        </MenuItem>
+      )}
+    </Popover>
+  );
+
   return (
     <div class="flex max-h-[min(40rem,calc(100dvh-5.5rem))] flex-col max-sm:max-h-[88dvh]">
       {/* Header */}
       <div class="shrink-0">
         <SheetHandle />
-        <div class="flex items-center gap-2 px-5 pt-4 pb-2 max-sm:pt-1">
-          <h2 class="flex-1 text-[17px] font-bold tracking-[-0.02em]">Notifications</h2>
-          {unread > 0 && (
-            <button
-              type="button"
-              class="rounded-sm px-2 py-1 text-[13px] font-semibold text-accent transition-colors duration-150 hover:bg-hover"
-              onClick={() => {
-                markAllRead();
-                refocus();
-              }}
-            >
-              Mark all as read
-            </button>
-          )}
+        <div class="flex items-center gap-2 px-5 pt-4 pb-2 max-sm:px-[18px] max-sm:pt-1">
+          <h2 class="flex-1 text-[17px] font-bold tracking-[-0.02em] max-sm:text-[24px] max-sm:tracking-[-0.03em]">Notifications</h2>
+          {!small && markAll}
           <button
             ref={closeBtn}
             type="button"
             aria-label="Close notifications"
             title="Close"
-            class="inline-flex size-8 items-center justify-center rounded-sm text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink"
+            class="inline-flex size-8 items-center justify-center rounded-sm text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink max-sm:-mr-2.5 max-sm:size-11 max-sm:rounded-full max-sm:text-ink"
             onClick={close}
           >
-            <Icon name="x" size={17} />
+            <Icon name="x" size={small ? 20 : 17} />
           </button>
         </div>
-        <div class="flex items-center gap-1 border-b border-divider px-3">
-          <div role="tablist" aria-label="Filter notifications" class="flex flex-1 gap-1" onKeyDown={onTabKey}>
+        <div class="flex items-center gap-1 border-b border-divider px-3 max-sm:border-b-0 max-sm:px-[18px] max-sm:pt-2">
+          <div
+            role="tablist"
+            aria-label="Filter notifications"
+            class="flex flex-1 gap-1 max-sm:grid max-sm:grid-cols-2 max-sm:rounded-[14px] max-sm:border max-sm:border-divider max-sm:p-1"
+            onKeyDown={onTabKey}
+          >
             {(['all', 'unread'] as const).map((t) => {
               const active = tab === t;
               return (
@@ -293,46 +412,24 @@ function NotificationsPanel({ close }: { close: () => void }) {
                   tabIndex={active ? 0 : -1}
                   data-autofocus={active ? '' : undefined}
                   onClick={() => setTab(t)}
-                  class={`relative -mb-px h-10 rounded-t-sm px-2 text-sm transition-colors duration-150 ${
-                    active ? 'font-semibold text-accent after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent' : 'text-secondary hover:text-ink'
+                  class={`relative -mb-px h-10 rounded-t-sm px-2 text-sm transition-colors duration-150 max-sm:mb-0 max-sm:h-11 max-sm:rounded-[11px] max-sm:text-[15px] max-sm:font-semibold max-sm:after:hidden ${
+                    active ? 'font-semibold text-accent after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent max-sm:bg-accent-soft' : 'text-secondary hover:text-ink'
                   }`}
                 >
                   {t === 'all' ? 'All' : 'Unread'}
-                  {t === 'unread' && <span class="tabular-nums"> ({unread})</span>}
+                  {t === 'unread' && <span class="tabular-nums">{small ? ` ${unread}` : ` (${unread})`}</span>}
                 </button>
               );
             })}
           </div>
-          {notes.length > 0 && (
-            <Popover
-              label="More notification actions"
-              width={220}
-              trigger={(p) => (
-                <button type="button" aria-label="More notification actions" title="More actions" class="inline-flex size-8 items-center justify-center rounded-sm text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink" {...p}>
-                  <Icon name="more" size={18} />
-                </button>
-              )}
-            >
-              {(closeMenu) => (
-                <MenuItem
-                  icon="trash"
-                  danger
-                  onSelect={() => {
-                    closeMenu();
-                    const n = state.value.notifications.length;
-                    removeNotifications(
-                      state.value.notifications.map((x) => x.id),
-                      `Cleared ${n} notification${n === 1 ? '' : 's'}`,
-                    );
-                    refocus();
-                  }}
-                >
-                  Clear all
-                </MenuItem>
-              )}
-            </Popover>
-          )}
+          {!small && moreActions}
         </div>
+        {small && (markAll || moreActions) && (
+          <div class="flex min-h-11 items-center justify-end gap-1 px-[18px] pt-2">
+            {markAll}
+            {moreActions}
+          </div>
+        )}
         <StatusBanner status={status} error={loadError.value} />
       </div>
 
@@ -370,21 +467,23 @@ function NotificationsPanel({ close }: { close: () => void }) {
       </div>
 
       {/* Footer */}
-      <div class="flex shrink-0 items-center justify-between gap-3 border-t border-divider px-5 py-3">
+      <div class="flex shrink-0 items-center justify-between gap-3 border-t border-divider px-5 py-3 max-sm:px-[18px] max-sm:py-1.5">
         <button
           type="button"
-          class="rounded-sm text-[13px] text-secondary transition-colors duration-150 hover:text-ink"
+          class="rounded-sm text-[13px] text-secondary transition-colors duration-150 hover:text-ink max-sm:min-h-11 max-sm:text-[15px]"
           onClick={() => {
             close();
-            window.location.href = '/app/settings#notifications';
+            // On a phone the sheet owns a history entry: replace it so Back returns to this page.
+            if (small) navigateFromSheet('/app/settings#notifications');
+            else window.location.href = '/app/settings#notifications';
           }}
         >
           Notification settings
         </button>
         {(hidden > 0 || showAll) && visible.length > PAGE && (
-          <button type="button" class="inline-flex items-center gap-1 rounded-sm text-[13px] font-semibold text-accent hover:underline" aria-controls={panelId} onClick={() => setShowAll((v) => !v)}>
-            {showAll ? 'Show fewer' : `View all (${visible.length})`}
-            {!showAll && <Icon name="arrowRight" size={14} />}
+          <button type="button" class="inline-flex items-center gap-1 rounded-sm text-[13px] font-semibold text-accent hover:underline max-sm:min-h-11 max-sm:text-[15px]" aria-controls={panelId} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'Show fewer' : small ? 'View all' : `View all (${visible.length})`}
+            {!showAll && <Icon name={small ? 'chevronRight' : 'arrowRight'} size={small ? 16 : 14} />}
           </button>
         )}
       </div>
@@ -512,7 +611,7 @@ function GroupRow({ g, compact = false, now, close, refocus, expanded, toggle }:
       data-note-row={g.key}
       onClick={open}
       title={g.title}
-      class={`min-w-0 truncate rounded-sm text-left text-[15px] tracking-[-0.01em] transition-colors duration-150 after:absolute after:inset-0 after:content-[''] focus-visible:outline-offset-1 ${
+      class={`min-w-0 truncate rounded-sm text-left text-[15px] tracking-[-0.01em] max-sm:text-[17px] transition-colors duration-150 after:absolute after:inset-0 after:content-[''] focus-visible:outline-offset-1 ${
         unread ? 'font-semibold text-ink' : 'font-medium text-ink/85'
       }`}
     >
@@ -525,11 +624,11 @@ function GroupRow({ g, compact = false, now, close, refocus, expanded, toggle }:
 
   if (compact) {
     return (
-      <li class="relative flex items-center gap-3 px-5 py-2.5 transition-colors duration-150 hover:bg-hover/60">
+      <li class="relative flex items-center gap-3 px-5 py-2.5 transition-colors duration-150 hover:bg-hover/60 max-sm:px-[18px] max-sm:py-3">
         <UnreadDot unread={unread} />
         <div class="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
           {title}
-          <p class="truncate text-[13px] sm:ml-auto sm:shrink-0">{statusText}</p>
+          <p class="truncate text-[13px] max-sm:text-[15px] sm:ml-auto sm:shrink-0">{statusText}</p>
         </div>
         <div class="relative z-10 shrink-0">{more}</div>
       </li>
@@ -537,7 +636,7 @@ function GroupRow({ g, compact = false, now, close, refocus, expanded, toggle }:
   }
 
   return (
-    <li class="relative px-5 py-3.5 transition-colors duration-150 hover:bg-hover/60">
+    <li class="relative px-5 py-3.5 transition-colors duration-150 hover:bg-hover/60 max-sm:px-[18px] max-sm:py-4">
       <div class="flex items-start gap-3">
         <UnreadDot unread={unread} class="mt-[9px]" />
         <div class="min-w-0 flex-1">
@@ -550,7 +649,7 @@ function GroupRow({ g, compact = false, now, close, refocus, expanded, toggle }:
                 aria-expanded={isOpen}
                 aria-controls={historyId}
                 onClick={() => toggle(g.key)}
-                class="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-[13px] text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink"
+                class="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-[13px] text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink max-sm:-my-2 max-sm:min-h-11 max-sm:text-[15px]"
               >
                 {g.notes.length} alerts
                 <Icon name="chevronDown" size={14} class={`transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />
@@ -558,15 +657,23 @@ function GroupRow({ g, compact = false, now, close, refocus, expanded, toggle }:
             )}
             {!g.actionable && <div class="relative z-10 -mr-2 shrink-0">{more}</div>}
           </div>
-          <p class="mt-0.5 truncate text-[13px]">{statusText}</p>
+          <p class="mt-0.5 truncate text-[13px] max-sm:mt-1 max-sm:text-[15px]">{statusText}</p>
           {g.actionable && (
-            <div class="relative z-10 mt-3 flex items-center gap-2">
-              <button type="button" class={buttonClass('secondary', 'sm', 'border-accent/40! bg-accent-soft! font-semibold text-accent! hover:brightness-110')} onClick={markDone}>
-                <Icon name="check" size={14} />
+            <div class="relative z-10 mt-3 flex items-center gap-2 max-sm:gap-2.5">
+              <button
+                type="button"
+                class={buttonClass('secondary', 'sm', 'border-accent/40! bg-accent-soft! font-semibold text-accent! hover:brightness-110 max-sm:h-11 max-sm:flex-1 max-sm:rounded-[12px] max-sm:border-transparent! max-sm:text-[15px]')}
+                onClick={markDone}
+              >
+                <Icon name="check" size={14} class="max-sm:hidden" />
                 Mark done
               </button>
-              <ReschedulePicker onPick={reschedule} onCustom={open} />
-              <span class="flex-1" />
+              <ReschedulePicker
+                onPick={reschedule}
+                onCustom={open}
+                triggerClass={buttonClass('secondary', 'sm', 'font-semibold max-sm:h-11 max-sm:flex-1 max-sm:rounded-[12px] max-sm:border-transparent max-sm:bg-surface max-sm:text-[15px]')}
+              />
+              <span class="flex-1 max-sm:hidden" />
               <div class="-mr-2">{more}</div>
             </div>
           )}
@@ -629,7 +736,7 @@ function RowMenu({
           type="button"
           aria-label={`More actions for ${g.title}`}
           title="More actions"
-          class="inline-flex size-8 items-center justify-center rounded-sm text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink"
+          class="inline-flex size-8 items-center justify-center rounded-sm text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink max-sm:size-11"
           {...p}
         >
           <Icon name="more" size={18} />

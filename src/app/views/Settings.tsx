@@ -5,7 +5,8 @@ import { formatDuration } from '../lib/dates';
 import { clearAllTasks, clearHistory, commit, createCategory, resetDemoData, state, toast, updateSettings } from '../lib/store';
 import type { CategoryColor, ThemePref } from '../lib/types';
 import { Icon, type IconName } from '../ui/icons';
-import { Button, CATEGORY_DOT, Card, ConfirmDialog, IconButton, PageHeader, Switch } from '../ui/primitives';
+import { fabPosition, setFabPosition } from '../lib/mobile';
+import { Button, CATEGORY_DOT, Card, ConfirmDialog, IconButton, PageHeader, Segmented, Switch } from '../ui/primitives';
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance' },
@@ -105,6 +106,22 @@ export function Settings() {
                 options={[
                   { value: '1', label: 'Monday' },
                   { value: '0', label: 'Sunday' },
+                ]}
+              />
+            </div>
+            {/* Phones only: the draggable + on Home can also be moved here, without dragging. Saved on this device. */}
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-4 sm:hidden">
+              <div>
+                <p class="text-sm font-medium">Add button side</p>
+                <p class="text-[13px] text-secondary">Where Home’s + button sits on this device.</p>
+              </div>
+              <Segmented
+                label="Add button side"
+                value={fabPosition.value.side}
+                onChange={(side) => setFabPosition({ ...fabPosition.value, side })}
+                options={[
+                  { value: 'left', label: 'Left' },
+                  { value: 'right', label: 'Right' },
                 ]}
               />
             </div>

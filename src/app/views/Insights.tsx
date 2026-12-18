@@ -139,7 +139,7 @@ export function Insights() {
     <div>
       <div class="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
         <div class="flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-1">
-          <h1 class="text-[31px] leading-tight font-bold tracking-[-0.03em]">Insights</h1>
+          <h1 class="text-[31px] leading-tight font-bold tracking-[-0.03em] max-sm:sr-only">Insights</h1>
           <p class="text-[13px] text-secondary tabular-nums">
             <span class="sr-only">Showing </span>
             {formatRange(bounds.start, bounds.end)}

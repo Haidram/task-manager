@@ -126,7 +126,7 @@ export function Tasks() {
     <div class="pb-8">
       <div class="mb-6 flex flex-wrap items-center justify-between gap-4 pt-4">
         <div class="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-          <h1 class="text-[31px] leading-tight font-bold tracking-[-0.035em]">Tasks</h1>
+          <h1 class="text-[31px] leading-tight font-bold tracking-[-0.035em] max-sm:sr-only">Tasks</h1>
           <p class="text-sm text-secondary tabular-nums">
             {openCount} open <span class="mx-1.5">·</span> {doneCount} done
           </p>

@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, ComponentChildren, JSX } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { MOBILE_QUERY, useBackDismiss, useSwipeToDismiss } from '../lib/mobile';
 import type { Category, CategoryColor, Member, Priority, Status, Task } from '../lib/types';
 import { PRIORITY_LABEL, STATUS_LABEL } from '../lib/types';
 import { Icon, type IconName } from './icons';
@@ -135,12 +136,18 @@ export function Dialog({
     }
   }, [open]);
 
-  useEffect(
-    () => () => {
-      if (ref.current?.open) opener.current?.focus?.();
-    },
-    [],
-  );
+  useEffect(() => {
+    // Keep the element: the ref is cleared before this cleanup runs when the dialog unmounts while open.
+    const d = ref.current;
+    return () => {
+      if (!d?.open) return;
+      // Wait for the dialog to leave the DOM, then return focus unless something else already took it.
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body || !active.isConnected) opener.current?.focus?.();
+      });
+    };
+  }, []);
 
   const width = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl' }[size];
   return (
@@ -256,7 +263,7 @@ export function Popover({
   sheet?: boolean;
 }) {
   const dialog = kind === 'dialog';
-  const small = useMedia('(max-width: 639px)');
+  const small = useMedia(MOBILE_QUERY);
   const asSheet = sheet && small;
   const popId = useId();
   /** The popover this one was opened from, if any: its outside-click and Escape handling defer to this one. */
@@ -286,6 +293,11 @@ export function Popover({
     setOpen(false);
     if (refocus) triggerEl.current?.focus();
   };
+
+  // A phone sheet closes with the Back button and keeps the page underneath as it was.
+  useBackDismiss(open && asSheet, () => close());
+  // …and swiping it down closes it, like Plan my day.
+  useSwipeToDismiss(panel, open && asSheet, () => close());
 
   const place = () => {
     const r = triggerEl.current?.getBoundingClientRect();
@@ -374,9 +386,8 @@ export function Popover({
   }, [asSheet]);
 
   const onPanelKey = (e: KeyboardEvent) => {
-    if (dialog) {
-      // Keep Tab inside the dialog while it's open.
-      if (e.key !== 'Tab') return;
+    if (e.key === 'Tab' && (dialog || asSheet)) {
+      // Keep Tab inside the dialog (or phone sheet) while it's open.
       const items = [...(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]),select:not([disabled]),input:not([disabled]),a[href],[tabindex="0"]') ?? [])];
       const first = items[0];
       const last = items[items.length - 1];
@@ -390,6 +401,7 @@ export function Popover({
       }
       return;
     }
+    if (dialog) return;
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const items = [...(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"],[role="menuitemradio"]') ?? [])];
     if (!items.length) return;
@@ -425,6 +437,7 @@ export function Popover({
               // Role, name and key handling vary with `kind`, so they're passed together.
               {...{ role: kind, 'aria-modal': dialog ? 'true' : undefined, 'aria-label': label, onKeyDown: onPanelKey }}
               data-popover={popId}
+              data-sheet={asSheet ? '' : undefined}
               data-popover-parent={parentId.current ?? undefined}
               tabIndex={-1}
               style={
@@ -438,7 +451,7 @@ export function Popover({
                       visibility: pos && pos.top >= 0 ? 'visible' : 'hidden',
                     }
               }
-              class={`fixed z-50 ${asSheet ? 'inset-x-0 bottom-0 max-h-[88dvh] animate-sheet-in rounded-b-none! pb-[env(safe-area-inset-bottom)]' : 'animate-pop-in'} ${panelClass ?? 'overflow-y-auto overscroll-contain rounded-md border border-divider bg-elevated p-1 shadow-float'}`}
+              class={`fixed z-50 ${asSheet ? 'inset-x-0 bottom-0 max-h-[88dvh] animate-sheet-in rounded-t-3xl! rounded-b-none! pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'animate-pop-in'} ${panelClass ?? 'overflow-y-auto overscroll-contain rounded-md border border-divider bg-elevated p-1 shadow-float'}`}
             >
               {children(() => close())}
             </div>
@@ -601,7 +614,7 @@ const RING: Record<Priority, string> = {
  * Completion checkbox. The ring colour shows priority (or is neutral where a priority column sits beside it);
  * dashed means perpetual or blocked.
  */
-export function CompleteToggle({ task, onToggle, blocked, neutral = false }: { task: Task; onToggle: () => void; blocked?: boolean; neutral?: boolean }) {
+export function CompleteToggle({ task, onToggle, blocked, neutral = false, class: cls = '' }: { task: Task; onToggle: () => void; blocked?: boolean; neutral?: boolean; class?: string }) {
   const done = task.status === 'done';
   const perpetual = task.type === 'perpetual';
   const label = perpetual ? `Log completion of “${task.title}”` : done ? `Reopen “${task.title}”` : `Complete “${task.title}”`;
@@ -619,7 +632,7 @@ export function CompleteToggle({ task, onToggle, blocked, neutral = false }: { t
       }}
       class={`group/check relative inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-[background-color,border-color,transform] duration-150 active:scale-90 ${
         done ? 'border-brand bg-brand text-on-inverse' : `${neutral ? 'border-secondary' : RING[task.priority]} ${blocked || perpetual ? 'border-dashed' : ''} hover:bg-hover`
-      }`}
+      } ${cls}`}
     >
       <Icon name="check" size={13} class={done ? '' : 'opacity-0 transition-opacity group-hover/check:opacity-50'} />
     </button>
@@ -674,7 +687,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div class="min-w-0">
-        <h1 class="text-[26px] font-bold tracking-[-0.03em] sm:text-[30px]">{title}</h1>
+        <h1 class="text-[26px] font-bold tracking-[-0.03em] max-sm:sr-only sm:text-[30px]">{title}</h1>
         {description && <p class="mt-1 text-sm text-secondary">{description}</p>}
       </div>
       {actions && <div class="flex flex-wrap items-center gap-2">{actions}</div>}
