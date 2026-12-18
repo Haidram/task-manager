@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'preact/hooks';
+import { KanbanBoard } from '../components/KanbanBoard';
+import { assigneeLabel, CategoryText, DueText, PriorityText } from '../components/TaskCells';
 import { SelectField } from '../components/TaskEditor';
-import { TaskCard, TaskFlags } from '../components/TaskItems';
-import { addDays, formatDueShort, startOfDay } from '../lib/dates';
-import { bulkUpdate, categoriesById, completeTask, deleteTasks, duplicateTask, liveTasks, membersById, moveTask, rescheduleTo, setStatus, state, tasksById } from '../lib/store';
+import { TaskFlags } from '../components/TaskItems';
+import { addDays, startOfDay } from '../lib/dates';
+import type { BoardSortKey } from '../lib/kanban';
+import { bulkUpdate, categoriesById, completeTask, deleteTasks, duplicateTask, liveTasks, rescheduleTo, setStatus, state, tasksById } from '../lib/store';
 import { DEFAULT_DIR, type SortDir, sortTable, TABLE_SORT_KEYS, type TableSortKey } from '../lib/task-table';
-import { blockers, EMPTY_FILTER, isDone, isDueToday, isOverdue, matchesFilter, sortTasks, type TaskFilter } from '../lib/tasks';
+import { blockers, EMPTY_FILTER, isDone, matchesFilter, type TaskFilter } from '../lib/tasks';
 import type { Priority, Status, Task } from '../lib/types';
 import { PRIORITIES, PRIORITY_LABEL, SELF_ID, STATUSES, STATUS_LABEL } from '../lib/types';
 import { getParam, openQuickAdd, openTask, setParams } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
-import { Button, CompleteToggle, categoryColorVar, EmptyState, IconButton, MenuItem, MenuLabel, MenuSeparator, Popover, Segmented, useMedia } from '../ui/primitives';
+import { Button, CompleteToggle, EmptyState, IconButton, MenuItem, MenuLabel, MenuSeparator, Popover, Segmented, useMedia } from '../ui/primitives';
 
 type View = 'list' | 'kanban';
 
@@ -31,13 +34,8 @@ const PILL_STYLE: Record<Status, string> = {
   in_progress: 'bg-status-in-progress-bg text-status-in-progress-text',
   done: 'bg-status-done-bg text-status-done-text',
 };
-const PRIORITY_TEXT: Record<Priority, string> = {
-  urgent: 'text-danger',
-  high: 'text-priority-high',
-  medium: 'text-priority-medium',
-  low: 'text-secondary',
-};
-const SORT_LABEL: Record<TableSortKey, string> = {
+const SORT_LABEL: Record<BoardSortKey, string> = {
+  manual: 'Manual order',
   title: 'Task',
   status: 'Status',
   priority: 'Priority',
@@ -62,21 +60,22 @@ function readFilter(): TaskFilter {
   };
 }
 
-function readSort(): { key: TableSortKey; dir: SortDir } {
+/** The list and the board share the sort. "manual" (drag order) only exists on the board; the list falls back to due date. */
+function readSort(view: View): { key: BoardSortKey; dir: SortDir } {
+  if (view === 'kanban' && getParam('sort') === 'manual') return { key: 'manual', dir: 'asc' };
   const raw = getParam('sort', 'due') as TableSortKey;
   const key = TABLE_SORT_KEYS.includes(raw) ? raw : 'due';
   const dir = getParam('dir', DEFAULT_DIR[key]) === 'desc' ? 'desc' : 'asc';
   return { key, dir };
 }
 
-const assigneeLabel = (id: string) => (id === SELF_ID ? 'Me' : (membersById.value.get(id)?.name ?? 'Unassigned'));
 
 export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
   const s = state.value;
   const [view, setViewState] = useState<View>(getParam('view') === 'kanban' ? 'kanban' : 'list');
   const [filter, setFilterState] = useState<TaskFilter>(readFilter);
   const [query, setQuery] = useState(filter.q);
-  const [sort, setSortState] = useState(readSort);
+  const [sort, setSortState] = useState(() => readSort(getParam('view') === 'kanban' ? 'kanban' : 'list'));
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // Interim home for the detailed filters until the Filters popover lands; `onOpenFilters` overrides it.
@@ -87,6 +86,7 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
     setParams({ view: v === 'list' ? null : v });
     setSelected(new Set());
     setSelectMode(false);
+    setSortState(readSort(v));
   };
   const setFilter = (patch: Partial<TaskFilter>) => {
     setFilterState((prev) => {
@@ -107,12 +107,18 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
     setQuery('');
     setFilter(DEFAULT_FILTER);
   };
-  const setSort = (key: TableSortKey, dir: SortDir) => {
+  const setSort = (key: BoardSortKey, dir: SortDir) => {
     setSortState({ key, dir });
-    setParams({ sort: key === 'due' ? null : key, dir: dir === DEFAULT_DIR[key] ? null : dir });
+    setParams({ sort: key === 'due' ? null : key, dir: key === 'manual' || dir === DEFAULT_DIR[key] ? null : dir });
   };
   /** Header click: a new column starts in its natural direction, the active column flips. */
   const sortBy = (key: TableSortKey) => setSort(key, sort.key === key ? (sort.dir === 'asc' ? 'desc' : 'asc') : DEFAULT_DIR[key]);
+  /** The sort button toggles due date order; on the board it also cycles through manual (drag) order. */
+  const toggleSort = () => {
+    if (sort.key === 'due' && sort.dir === 'asc') setSort('due', 'desc');
+    else if (view === 'kanban' && sort.key === 'due') setSort('manual', 'asc');
+    else setSort('due', 'asc');
+  };
 
   // Search filters live, debounced so typing stays smooth on long lists.
   useEffect(() => {
@@ -127,12 +133,11 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
   const extraFilters = (['priority', 'category', 'assignee', 'due'] as const).filter((k) => filter[k] !== DEFAULT_FILTER[k]).length;
   const filtered = extraFilters > 0 || filter.q !== '' || filter.status !== DEFAULT_FILTER.status;
 
-  const rows = sortTable(
-    tasks.filter((t) => matchesFilter(t, filter)),
-    sort.key,
-    sort.dir,
-    { categoryName: (id) => categoriesById.value.get(id)?.name, assigneeName: assigneeLabel },
-  );
+  const matching = tasks.filter((t) => matchesFilter(t, filter));
+  // The list never sorts by "manual" (readSort falls back), so this is always a table column.
+  const tableSort = { key: sort.key === 'manual' ? 'due' : sort.key, dir: sort.dir } as { key: TableSortKey; dir: SortDir };
+  const rows = view === 'list' ? sortTable(matching, tableSort.key, tableSort.dir, { categoryName: (id) => categoriesById.value.get(id)?.name, assigneeName: assigneeLabel }) : [];
+  const statusShown = (st: Status) => filter.status === 'any' || filter.status === st || (filter.status === 'open' && st !== 'done');
 
   return (
     <div class="pb-8">
@@ -177,7 +182,7 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
           align="start"
           width={200}
           trigger={(p) => (
-            <Button {...p} class={TOOL_BTN} disabled={view === 'kanban'} aria-label={`Status: ${STATUS_FILTER_LABEL[filter.status]}`}>
+            <Button {...p} class={TOOL_BTN} aria-label={`Status: ${STATUS_FILTER_LABEL[filter.status]}`}>
               {STATUS_FILTER_LABEL[filter.status]}
               <Icon name="chevronDown" size={14} class="text-secondary" />
             </Button>
@@ -209,15 +214,17 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
             <Icon name="plus" size={14} class="text-secondary" />
           )}
         </Button>
-        {view === 'list' && (
-          <Button
-            class={TOOL_BTN}
-            aria-label={`Sort by ${SORT_LABEL[sort.key].toLowerCase()}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}. Toggle due date order`}
-            onClick={() => setSort('due', sort.key === 'due' && sort.dir === 'asc' ? 'desc' : 'asc')}
-          >
-            {SORT_LABEL[sort.key]} <span aria-hidden="true">{arrow(sort.dir)}</span>
-          </Button>
-        )}
+        <Button
+          class={TOOL_BTN}
+          aria-label={
+            sort.key === 'manual'
+              ? 'Sorted in manual order. Sort by due date'
+              : `Sort by ${SORT_LABEL[sort.key].toLowerCase()}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}. ${view === 'kanban' && sort.key === 'due' && sort.dir === 'desc' ? 'Switch to manual order' : 'Toggle due date order'}`
+          }
+          onClick={toggleSort}
+        >
+          {SORT_LABEL[sort.key]} {sort.key !== 'manual' && <span aria-hidden="true">{arrow(sort.dir)}</span>}
+        </Button>
         {filtered && (
           <Button variant="ghost" onClick={clearFilters}>
             Clear filters
@@ -278,7 +285,7 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
         <ListView
           tasks={rows}
           hasAny={tasks.length > 0}
-          sort={sort}
+          sort={tableSort}
           sortBy={sortBy}
           selectMode={selectMode}
           exitSelect={() => {
@@ -290,7 +297,7 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
           clearFilters={clearFilters}
         />
       ) : (
-        <KanbanView tasks={tasks.filter((t) => matchesFilter(t, { ...filter, status: 'any' }))} />
+        <KanbanBoard tasks={matching} sort={sort} shown={statusShown} onManualOrder={() => setSort('manual', 'asc')} />
       )}
     </div>
   );
@@ -543,49 +550,6 @@ function StatusPill({ task }: { task: Task }) {
   );
 }
 
-function PriorityText({ priority }: { priority: Priority }) {
-  return (
-    <span class={PRIORITY_TEXT[priority]}>
-      {PRIORITY_LABEL[priority]}
-      <span class="sr-only"> priority</span>
-    </span>
-  );
-}
-
-function DueText({ task }: { task: Task }) {
-  if (task.dueAt == null)
-    return (
-      <span class="text-mute">
-        <span aria-hidden="true">—</span>
-        <span class="sr-only">No due date</span>
-      </span>
-    );
-  const overdue = isOverdue(task);
-  const tone = overdue ? 'text-priority-high' : isDueToday(task) ? 'text-ink' : 'text-secondary';
-  return (
-    <span class={`whitespace-nowrap tabular-nums ${tone}`}>
-      {formatDueShort(task.dueAt, task.allDay)}
-      {overdue && <span class="sr-only"> (overdue)</span>}
-    </span>
-  );
-}
-
-function CategoryText({ task }: { task: Task }) {
-  const cat = task.categoryId ? categoriesById.value.get(task.categoryId) : null;
-  if (!cat)
-    return (
-      <span class="text-mute">
-        <span aria-hidden="true">—</span>
-        <span class="sr-only">No category</span>
-      </span>
-    );
-  return (
-    <span style={{ color: categoryColorVar(cat) }}>
-      {cat.name}
-    </span>
-  );
-}
-
 function RowMenu({ task }: { task: Task }) {
   return (
     <Popover
@@ -697,118 +661,5 @@ function BulkMenu({ label, options, onPick, disabled }: { label: string; options
         ))
       }
     </Popover>
-  );
-}
-
-/* ---------------- Kanban ---------------- */
-
-const DONE_LIMIT = 25;
-
-function KanbanView({ tasks }: { tasks: ReturnType<typeof sortTasks> }) {
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [over, setOver] = useState<{ status: Status; beforeId: string | null } | null>(null);
-
-  const drop = (status: Status) => {
-    if (dragId) moveTask(dragId, status, over?.beforeId ?? null);
-    setDragId(null);
-    setOver(null);
-  };
-
-  return (
-    <div class="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0 md:grid md:snap-none md:grid-cols-3 md:overflow-visible">
-      {STATUSES.map((status) => {
-        let col = sortTasks(
-          tasks.filter((t) => t.status === status),
-          'manual',
-        );
-        let hidden = 0;
-        if (status === 'done') {
-          const sorted = [...col].sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
-          hidden = Math.max(0, sorted.length - DONE_LIMIT);
-          col = sorted.slice(0, DONE_LIMIT);
-        }
-        const isOver = over?.status === status;
-        return (
-          <section
-            key={status}
-            aria-labelledby={`col-${status}`}
-            class={`flex w-[85vw] max-w-sm shrink-0 snap-start flex-col rounded-md border bg-panel transition-colors md:w-auto md:max-w-none ${isOver ? 'border-ink/40' : 'border-divider'}`}
-            onDragOver={(e) => {
-              if (!dragId) return;
-              e.preventDefault();
-              if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-              if (!isOver) setOver({ status, beforeId: null });
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              drop(status);
-            }}
-          >
-            <header class="flex items-center justify-between px-3 py-2.5">
-              <h2 id={`col-${status}`} class="flex items-center gap-2 text-sm font-semibold">
-                {STATUS_LABEL[status]}
-                <span class="rounded-full bg-hover px-1.5 text-xs font-medium tabular-nums text-secondary">{col.length + hidden}</span>
-              </h2>
-              {status !== 'done' && (
-                <button
-                  type="button"
-                  aria-label={`Add task to ${STATUS_LABEL[status]}`}
-                  class="inline-flex size-7 items-center justify-center rounded-sm text-secondary hover:bg-hover hover:text-ink"
-                  onClick={() => openQuickAdd('', { status })}
-                >
-                  <Icon name="plus" size={15} />
-                </button>
-              )}
-            </header>
-            <ul class="flex min-h-32 flex-1 flex-col gap-2 px-2 pb-2">
-              {col.map((t) => (
-                <li
-                  key={t.id}
-                  draggable
-                  aria-roledescription="Draggable task. Use the actions menu to move with the keyboard."
-                  class={`relative cursor-grab active:cursor-grabbing ${dragId === t.id ? '' : ''}`}
-                  onDragStart={(e) => {
-                    setDragId(t.id);
-                    e.dataTransfer?.setData('text/plain', t.id);
-                    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-                  }}
-                  onDragEnd={() => {
-                    setDragId(null);
-                    setOver(null);
-                  }}
-                  onDragOver={(e) => {
-                    if (!dragId) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                    const after = e.clientY > r.top + r.height / 2;
-                    const idx = col.findIndex((x) => x.id === t.id);
-                    const beforeId = after ? (col[idx + 1]?.id ?? null) : t.id;
-                    if (over?.status !== status || over.beforeId !== beforeId) setOver({ status, beforeId });
-                  }}
-                >
-                  {isOver && over?.beforeId === t.id && dragId !== t.id && <div class="absolute -top-1.5 right-1 left-1 h-0.5 rounded-full bg-accent" />}
-                  <TaskCard task={t} dragging={dragId === t.id} />
-                </li>
-              ))}
-              {isOver && over?.beforeId === null && col.length > 0 && <li class="h-0.5 rounded-full bg-accent" aria-hidden="true" />}
-              {col.length === 0 && (
-                <li class={`flex flex-1 items-center justify-center rounded-md border border-dashed px-4 py-8 text-center text-sm ${isOver ? 'border-ink/40 text-ink' : 'border-divider text-mute'}`}>
-                  {dragId ? `Drop here to move to ${STATUS_LABEL[status]}` : status === 'done' ? 'Completed tasks land here' : 'No tasks. Drag one here or press +'}
-                </li>
-              )}
-              {hidden > 0 && (
-                <li class="px-2 py-1 text-center text-xs text-mute">
-                  <a href="/app/tasks?status=done&sort=updated" class="hover:text-ink hover:underline">
-                    +{hidden} older completed tasks
-                  </a>
-                </li>
-              )}
-            </ul>
-          </section>
-        );
-      })}
-      <p class="sr-only">{tasks.filter(isDone).length} completed tasks.</p>
-    </div>
   );
 }

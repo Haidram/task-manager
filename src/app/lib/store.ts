@@ -851,6 +851,21 @@ export function moveTask(id: string, status: Status, beforeId: string | null) {
   });
 }
 
+/**
+ * Give a Kanban column exactly the order of `ids`: used when a card is reordered on a sorted board,
+ * so the order the person sees becomes the manual order. Only positions change.
+ */
+export function arrangeColumn(ids: string[], label: string) {
+  if (!ids.length) return;
+  commit(label, (d) => {
+    const byId = new Map(d.tasks.map((t) => [t.id, t]));
+    ids.forEach((id, i) => {
+      const t = byId.get(id);
+      if (t) t.position = (i + 1) * 1024;
+    });
+  });
+}
+
 export function deleteTasks(ids: string[]) {
   if (!ids.length) return;
   const label = ids.length === 1 ? `Moved “${truncate(tasksById.value.get(ids[0] ?? '')?.title ?? 'task')}” to Trash` : `Moved ${ids.length} tasks to Trash`;
