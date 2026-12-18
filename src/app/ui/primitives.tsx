@@ -147,10 +147,10 @@ export function Dialog({
       class={`m-auto max-h-[min(88dvh,860px)] w-[calc(100%-1.5rem)] ${width} overflow-hidden rounded-md border border-divider bg-elevated p-0 shadow-float backdrop:animate-fade-in open:animate-pop-in ${className}`}
     >
       {open && (
-        <div class="flex max-h-[min(88dvh,860px)] flex-col">
-        <div class={`${hideTitle ? 'sr-only' : 'flex items-start justify-between gap-4 border-b border-divider px-5 py-4'} ${className.includes('quick-add-dialog') ? 'shrink-0' : ''}`}>
+        <div class={`flex ${className.includes('task-details-dialog') || className.includes('quick-add-dialog') ? 'h-full' : ''} ${className.includes('task-details-dialog') ? 'max-h-full' : 'max-h-[min(88dvh,860px)]'} flex-col`}>
+        <div class={`${hideTitle ? 'sr-only' : `flex items-start justify-between gap-4 ${className.includes('quick-add-dialog') ? 'px-6 pt-5' : 'border-b border-divider px-5 py-4'}`} ${className.includes('quick-add-dialog') ? 'shrink-0' : ''}`}>
             <div class="min-w-0">
-              <h2 id={titleId} class={`${className.includes('quick-add-dialog') ? 'text-[22px] font-bold' : 'text-base font-semibold'} tracking-tight`}>
+              <h2 id={titleId} class={`${className.includes('quick-add-dialog') || className.includes('task-details-dialog') ? 'text-[22px] font-bold' : 'text-base font-semibold'} tracking-tight`}>
                 {title}
               </h2>
               {description && (

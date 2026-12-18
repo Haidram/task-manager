@@ -316,38 +316,173 @@ test('weekly calendar header, all-day row, and hour columns stay aligned', async
   }
 });
 
-test('new task lets the user pick or enter a duration in minutes after setting start time', async ({ page }) => {
+test('a single time is a deadline; switching to start & end offers duration presets', async ({ page }) => {
   await page.goto('/login');
   await signIn(page, `duration-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
   await page.getByRole('button', { name: 'New Task' }).click();
 
-  const dialog = page.getByRole('dialog', { name: 'New task' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByLabel(/Title/).fill('Design sync');
-  await dialog.getByLabel('Start').fill('2026-12-18T10:00');
-  await dialog.getByLabel('Start').dispatchEvent('change');
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+  await dialog.getByLabel('Task').fill('Design sync Friday 2pm');
+  await dialog.getByRole('button', { name: 'Add details' }).click();
 
-  const durationInput = dialog.getByLabel('Duration (min)');
-  await expect(durationInput).toBeVisible();
-  await expect(durationInput).toHaveValue('30');
-  await expect(dialog.locator('#due-at')).toHaveCount(0);
+  const schedule = page.getByRole('radiogroup', { name: 'Schedule type' });
+  await expect(schedule.getByRole('radio', { name: 'Deadline' })).toHaveAttribute('aria-checked', 'true');
+  const due = await dialog.getByLabel('Due').inputValue();
+  expect(due).toMatch(/T14:00$/);
+  await expect(dialog.getByLabel('Start')).toHaveCount(0);
 
-  for (const preset of ['15m', '30m', '45m', '60m']) {
-    await expect(dialog.getByRole('button', { name: preset })).toBeVisible();
-  }
+  await schedule.getByRole('radio', { name: 'Start & end' }).click();
+  await expect(dialog.getByLabel('Start')).toHaveValue(due);
+  const duration = dialog.getByLabel('Duration (min)');
+  await expect(duration).toHaveValue('30');
+  for (const preset of ['15 min', '30 min', '45 min']) await expect(dialog.getByRole('button', { name: preset })).toBeVisible();
+  await dialog.getByRole('button', { name: '45 min' }).click();
+  await expect(duration).toHaveValue('45');
+  await expect(dialog.getByText('Ends 2:45', { exact: false })).toBeVisible();
 
-  await dialog.getByRole('button', { name: '45m' }).click();
-  await expect(durationInput).toHaveValue('45');
+  await dialog.getByRole('button', { name: 'Set end time' }).click();
+  await expect(dialog.getByLabel('End')).toHaveValue(due.replace('T14:00', 'T14:45'));
+  await dialog.getByRole('button', { name: 'Use duration' }).click();
+  await duration.fill('90');
 
-  await durationInput.fill('90');
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
-  await dialog.getByRole('button', { name: 'Create Task' }).click();
+  await dialog.getByRole('button', { name: 'Create task' }).click();
   await saved;
-
-  const res = await page.request.get('/api/data');
-  const body = await res.json();
+  const body = await (await page.request.get('/api/data')).json();
   const created = body.tasks.find((t) => t.title === 'Design sync');
-  expect(created).toBeTruthy();
   expect(created.dueAt - created.startAt).toBe(90 * 60_000);
+});
+
+test('switching a start & end task back to deadline keeps one time', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page, `deadline-${Date.now()}@example.com`);
+  await page.goto('/app/tasks');
+  await page.getByRole('button', { name: 'New Task' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+  await dialog.getByLabel('Task').fill('Ship report Friday 10am');
+  await dialog.getByRole('button', { name: 'Add details' }).click();
+  const schedule = page.getByRole('radiogroup', { name: 'Schedule type' });
+  await schedule.getByRole('radio', { name: 'Start & end' }).click();
+  await schedule.getByRole('radio', { name: 'Deadline' }).click();
+  await expect(dialog.getByLabel('Due')).toHaveValue(/T10:00$/);
+
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
+  await dialog.getByRole('button', { name: 'Create task' }).click();
+  await saved;
+  const body = await (await page.request.get('/api/data')).json();
+  const created = body.tasks.find((t) => t.title === 'Ship report');
+  expect(created.startAt).toBeNull();
+  expect(new Date(created.dueAt).getHours()).toBe(10);
+});
+
+test('editing an all-day task can switch to start & end with duration presets', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page, `edit-duration-${Date.now()}@example.com`);
+  await page.goto('/app/tasks');
+  await page.getByRole('button', { name: 'New Task' }).click();
+  const quick = page.getByRole('dialog', { name: 'Add task' });
+  await quick.getByLabel('Task').fill('Plan offsite tomorrow');
+  const created = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
+  await quick.getByRole('button', { name: 'Create task' }).click();
+  await created;
+
+  await page.getByText('Plan offsite').first().click();
+  const dialog = page.getByRole('dialog', { name: 'Edit task' });
+  await expect(dialog.getByRole('radio', { name: 'Deadline' })).toHaveAttribute('aria-checked', 'true');
+  await dialog.getByRole('radio', { name: 'Start & end' }).click();
+
+  await expect(dialog.getByLabel('All day')).not.toBeChecked();
+  await expect(dialog.getByLabel('Start')).toHaveValue(/T09:00$/);
+  for (const preset of ['15 min', '30 min', '45 min']) await expect(dialog.getByRole('button', { name: preset })).toBeVisible();
+  await dialog.getByRole('button', { name: '15 min' }).click();
+
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await saved;
+  const body = await (await page.request.get('/api/data')).json();
+  const task = body.tasks.find((t) => t.title === 'Plan offsite');
+  expect(task.allDay).toBe(false);
+  expect(task.dueAt - task.startAt).toBe(15 * 60_000);
+});
+
+test('date presets set today, tomorrow or a picked date and keep the time', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page, `date-presets-${Date.now()}@example.com`);
+  await page.goto('/app/tasks');
+  await page.getByRole('button', { name: 'New Task' }).click();
+  const quick = page.getByRole('dialog', { name: 'Add task' });
+  await quick.getByLabel('Task').fill('Call vendor');
+  await quick.getByRole('button', { name: 'Add details' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+  const pad = (n) => String(n).padStart(2, '0');
+  const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const today = new Date();
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+
+  // No time yet: a deadline becomes all-day on that date.
+  await dialog.getByRole('button', { name: 'Today' }).click();
+  await expect(dialog.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByLabel('All day')).toBeChecked();
+  await expect(dialog.getByLabel('Due')).toHaveValue(key(today));
+
+  // A timed deadline keeps its time when the day changes.
+  await dialog.getByLabel('All day').uncheck();
+  await dialog.getByLabel('Due').fill(`${key(today)}T16:30`);
+  await dialog.getByLabel('Due').dispatchEvent('change');
+  await dialog.getByRole('button', { name: 'Tomorrow' }).click();
+  await expect(dialog.getByLabel('Due')).toHaveValue(`${key(tomorrow)}T16:30`);
+
+  // Start & end keeps the duration when the day changes.
+  await dialog.getByRole('radio', { name: 'Start & end' }).click();
+  await dialog.getByRole('button', { name: '45 min' }).click();
+  await dialog.getByRole('button', { name: 'Today' }).click();
+  await expect(dialog.getByLabel('Start')).toHaveValue(`${key(today)}T16:30`);
+  await expect(dialog.getByLabel('Duration (min)')).toHaveValue('45');
+
+  await expect(dialog.getByRole('button', { name: 'Pick a date' })).toBeVisible();
+  const later = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 5);
+  await dialog.locator('input[type="date"][aria-hidden="true"]').fill(key(later));
+  await expect(dialog.getByLabel('Start')).toHaveValue(`${key(later)}T16:30`);
+  // The chip shows the picked date (locale order varies, so match the day number).
+  await expect(dialog.getByRole('button', { name: new RegExp(`\\b${later.getDate()}\\b`), pressed: true })).toBeVisible();
+});
+
+test('time presets set the due time or the start time and keep the duration', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page, `time-presets-${Date.now()}@example.com`);
+  await page.goto('/app/tasks');
+  await page.getByRole('button', { name: 'New Task' }).click();
+  const quick = page.getByRole('dialog', { name: 'Add task' });
+  await quick.getByLabel('Task').fill('Pay rent');
+  await quick.getByRole('button', { name: 'Add details' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+
+  // Times appear once there is a date.
+  await expect(dialog.getByRole('button', { name: 'Pick a time' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Tomorrow' }).click();
+  await expect(dialog.getByLabel('All day')).toBeChecked();
+  await dialog.getByRole('button', { name: /^3\s?PM$/ }).click();
+  await expect(dialog.getByLabel('All day')).not.toBeChecked();
+  await expect(dialog.getByLabel('Due')).toHaveValue(/T15:00$/);
+
+  await dialog.getByRole('radio', { name: 'Start & end' }).click();
+  await dialog.getByRole('button', { name: '45 min' }).click();
+  await dialog.getByRole('button', { name: /^9\s?AM$/ }).click();
+  await expect(dialog.getByLabel('Start')).toHaveValue(/T09:00$/);
+  await expect(dialog.getByLabel('Duration (min)')).toHaveValue('45');
+
+  await dialog.locator('input[type="time"][aria-hidden="true"]').fill('10:15');
+  await expect(dialog.getByLabel('Start')).toHaveValue(/T10:15$/);
+  await expect(dialog.getByRole('button', { name: /10:15/, pressed: true })).toBeVisible();
+
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
+  await dialog.getByRole('button', { name: 'Create task' }).click();
+  await saved;
+  const body = await (await page.request.get('/api/data')).json();
+  const task = body.tasks.find((x) => x.title === 'Pay rent');
+  expect(new Date(task.startAt).getHours()).toBe(10);
+  expect(task.dueAt - task.startAt).toBe(45 * 60_000);
 });
