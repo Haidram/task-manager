@@ -6,7 +6,7 @@ import { bulkUpdate, deleteTasks, liveTasks, moveTask, rescheduleTo, state } fro
 import { EMPTY_FILTER, isDone, matchesFilter, type SortKey, sortTasks, type TaskFilter } from '../lib/tasks';
 import type { Status } from '../lib/types';
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from '../lib/types';
-import { getParam, newTask, openQuickAdd, setParams } from '../lib/ui-state';
+import { getParam, openQuickAdd, setParams } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
 import { Button, EmptyState, MenuItem, Popover, Segmented } from '../ui/primitives';
 
@@ -73,7 +73,7 @@ export function Tasks() {
               { value: 'kanban', label: 'Kanban', icon: 'kanban' },
             ]}
           />
-          <Button variant="primary" icon="plus" onClick={() => newTask()}>
+          <Button variant="primary" icon="plus" onClick={() => openQuickAdd()}>
             New Task
           </Button>
         </div>

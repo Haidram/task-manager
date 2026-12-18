@@ -56,7 +56,7 @@ test('quick add creates a task from natural language and undo removes it', async
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill('Write test plan tomorrow 3pm #work !high');
   await expect(dialog.getByText('Write test plan', { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Add Task' }).click();
+  await dialog.getByRole('button', { name: 'Create task' }).click();
 
   await page.goto('/app/tasks?q=Write%20test%20plan');
   await expect(page.getByRole('button', { name: 'Write test plan', exact: true })).toBeVisible();
@@ -70,6 +70,30 @@ test('quick add creates a task from natural language and undo removes it', async
   await expect(page.getByRole('button', { name: 'Write test plan', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Write test plan', exact: true })).toBeVisible();
+});
+
+test('quick entry matches the reference dimensions and keeps its footer at the bottom', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page, `quickentry-${Date.now()}@example.com`);
+  await page.goto('/app/tasks');
+  await page.getByRole('button', { name: 'New Task' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+  await expect(dialog).toBeVisible();
+  const modalBox = await dialog.boundingBox();
+  const footerBox = await dialog.locator('#quick-add > div').nth(1).boundingBox();
+  expect(modalBox?.width).toBe(680);
+  expect(modalBox?.height).toBe(380);
+  expect(Math.abs((footerBox?.y ?? 0) + (footerBox?.height ?? 0) - ((modalBox?.y ?? 0) + (modalBox?.height ?? 0)))).toBeLessThanOrEqual(1);
+
+  await dialog.getByLabel('Task').fill('Review budget Friday 2pm #work !high @me');
+  await expect(dialog.getByText('Review budget', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Date: / })).toContainText('Fri');
+  const chips = dialog.locator('[aria-label="Detected details"] li');
+  await expect(chips).toHaveCount(3);
+  await expect(chips.nth(0)).toContainText('Work');
+  await expect(chips.nth(1)).toContainText('High');
+  await expect(chips.nth(2)).toContainText('Me');
 });
 
 test('every app page loads without errors', async ({ page }) => {
@@ -126,7 +150,7 @@ test('tasks are saved to the account and load on a fresh browser', async ({ brow
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill(title);
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && (r.request().postData() ?? '').includes(title) && r.ok());
-  await dialog.getByRole('button', { name: 'Add Task' }).click();
+  await dialog.getByRole('button', { name: 'Create task' }).click();
   await saved;
   await first.close();
 
@@ -177,7 +201,7 @@ async function addTask(page, title) {
   await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill(title);
-  await dialog.getByRole('button', { name: 'Add Task' }).click();
+  await dialog.getByRole('button', { name: 'Create task' }).click();
 }
 
 test('edits made offline survive a reload and upload when back online', async ({ page, context }) => {
@@ -258,7 +282,7 @@ test('mobile shows a floating Add task button in the bottom-right corner', async
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Task').fill('Mobile floating task');
-  await dialog.getByRole('button', { name: 'Add Task' }).click();
+  await dialog.getByRole('button', { name: 'Create task' }).click();
   await page.goto('/app/tasks?q=Mobile%20floating%20task');
   await expect(page.getByRole('button', { name: 'Mobile floating task', exact: true })).toBeVisible();
 });

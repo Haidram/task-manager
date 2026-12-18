@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { DAY, dateKey } from '../../src/app/lib/dates';
-import { parseQuickAdd, removeQuickAddToken } from '../../src/app/lib/nlp';
+import { applyQuickAddSuggestion, parseQuickAdd, quickAddSuggestions, quickAddDatePhrase, removeQuickAddToken, setQuickAddDate } from '../../src/app/lib/nlp';
 import { describeRecurrence, nextOccurrence } from '../../src/app/lib/recurrence';
 import { makeSeed } from '../../src/app/lib/seed';
 import { blockers, computeInsights, isOverdue, localMomentum, matchesFilter, EMPTY_FILTER, progress, sortTasks, suggestPlan, todayOverview, wouldCreateCycle } from '../../src/app/lib/tasks';
@@ -30,6 +30,17 @@ describe('natural language quick add', () => {
     expect(due.getHours()).toBe(14);
   });
 
+  test('matches category names without case and parses self, low priority, and a timed date', () => {
+    const p = parseQuickAdd('Review Friday 2pm #WoRk !low @me', ctx);
+    expect(p.title).toBe('Review');
+    expect(p.categoryId).toBe('cat-work');
+    expect(p.priority).toBe('low');
+    expect(p.assigneeId).toBe('me');
+    expect(p.allDay).toBe(false);
+    expect(new Date(p.dueAt as number).getHours()).toBe(14);
+    expect(p.tokens.map((token) => token.kind)).toEqual(['priority', 'category', 'assignee', 'date']);
+  });
+
   test('date without a time is all-day', () => {
     const p = parseQuickAdd('Renew passport friday', ctx);
     expect(p.title).toBe('Renew passport');
@@ -55,12 +66,173 @@ describe('natural language quick add', () => {
     expect(p.dueAt).toBeNull();
   });
 
-  test('supports numeric priority aliases and removable source tokens', () => {
-    expect(parseQuickAdd('Review !1', ctx).priority).toBe('urgent');
-    expect(parseQuickAdd('Review !2', ctx).priority).toBe('high');
-    expect(parseQuickAdd('Review !3', ctx).priority).toBe('medium');
+  test('numeric priorities map !1/!2/!3 to high/medium/low', () => {
+    expect(parseQuickAdd('Review !1', ctx).priority).toBe('high');
+    expect(parseQuickAdd('Review !2', ctx).priority).toBe('medium');
+    expect(parseQuickAdd('Review !3', ctx).priority).toBe('low');
+    expect(parseQuickAdd('Review !HIGH', ctx).priority).toBe('high');
+    expect(parseQuickAdd('Review !medium', ctx).priority).toBe('medium');
+    expect(parseQuickAdd('Review !p1', ctx).priority).toBe('urgent');
+  });
+
+  test('parses the Figma example and reports exact source offsets', () => {
+    const input = 'Review budget Friday 2pm #work !high @me';
+    const p = parseQuickAdd(input, ctx);
+    expect(p.title).toBe('Review budget');
+    expect(p.priority).toBe('high');
+    expect(p.categoryId).toBe('cat-work');
+    expect(p.assigneeId).toBe('me');
+    expect(new Date(p.dueAt as number).getHours()).toBe(14);
+    for (const token of p.tokens) expect(input.slice(token.start, token.end)).toBe(token.raw);
+  });
+
+  test('unknown assignees and bare punctuation stay in the title', () => {
+    const p = parseQuickAdd('Email @nobody about !important', ctx);
+    expect(p.assigneeId).toBeNull();
+    expect(p.priority).toBeNull();
+    expect(p.title).toBe('Email @nobody about !important');
+  });
+
+  test('removing a chip strips exactly that token from the input', () => {
+    const input = 'Review budget Friday 2pm #work !high @me';
+    const p = parseQuickAdd(input, ctx);
+    const remove = (kind: string) => removeQuickAddToken(input, p.tokens.find((t) => t.kind === kind) as (typeof p.tokens)[number]);
+    expect(remove('category')).toBe('Review budget Friday 2pm !high @me');
+    expect(remove('priority')).toBe('Review budget Friday 2pm #work @me');
+    expect(remove('assignee')).toBe('Review budget Friday 2pm #work !high');
+    expect(remove('date')).toBe('Review budget #work !high @me');
+    const after = parseQuickAdd(remove('date'), ctx);
+    expect(after.dueAt).toBeNull();
+    expect(after.title).toBe('Review budget');
+  });
+
+  test('chip removal targets the parsed occurrence, not an earlier substring', () => {
+    const input = 'Fix #workflow docs #work';
+    const p = parseQuickAdd(input, ctx);
+    // "#workflow" is the first #tag, so it is the detected category; removing it must leave "#work" alone.
+    const cat = p.tokens.find((t) => t.kind === 'category');
+    expect(cat?.raw).toBe('#workflow');
+    expect(removeQuickAddToken(input, cat as NonNullable<typeof cat>)).toBe('Fix docs #work');
+    const q = parseQuickAdd('Plan #work !high', ctx);
+    const pri = q.tokens.find((t) => t.kind === 'priority');
+    expect(removeQuickAddToken('Plan #work !high', pri as NonNullable<typeof pri>)).toBe('Plan #work');
+  });
+
+  test('string form of removeQuickAddToken still removes the first match', () => {
     expect(removeQuickAddToken('Review Friday #work !high @me', '#work')).toBe('Review Friday !high @me');
     expect(removeQuickAddToken('Review Friday #work !high @me', 'Friday')).toBe('Review #work !high @me');
+    expect(removeQuickAddToken('Review', 'missing')).toBe('Review');
+  });
+});
+
+describe('quick add date picker', () => {
+  const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m, d, h, min).getTime();
+  test('writes phrases the parser reads back to the same moment', () => {
+    const cases: [number, boolean][] = [
+      [at(2026, 5, 10), false],
+      [at(2026, 5, 11, 15), true],
+      [at(2026, 5, 23, 10, 15), true],
+      [at(2026, 11, 31), false],
+      [at(2027, 0, 4, 9), true],
+      [at(2026, 5, 3), false], // earlier this year needs the year, or it would roll forward
+    ];
+    for (const [when, withTime] of cases) {
+      const p = parseQuickAdd(`Call vendor ${quickAddDatePhrase(when, withTime, NOW)}`, ctx);
+      expect(p.title).toBe('Call vendor');
+      expect(p.allDay).toBe(!withTime);
+      expect(p.dueAt).toBe(when);
+    }
+    expect(quickAddDatePhrase(at(2026, 5, 11, 15), true, NOW)).toBe('tomorrow at 3pm');
+    expect(quickAddDatePhrase(at(2026, 5, 23, 10, 15), true, NOW)).toBe('Jun 23 at 10:15am');
+  });
+
+  test('replaces the existing date and keeps the other details', () => {
+    const text = 'Review budget friday 2pm #work !high';
+    const before = parseQuickAdd(text, ctx);
+    const token = before.tokens.find((t) => t.kind === 'date');
+    const next = setQuickAddDate(text, token, at(2026, 5, 11, 9), true, NOW);
+    expect(next).toBe('Review budget #work !high tomorrow at 9am');
+    const after = parseQuickAdd(next, ctx);
+    expect(after.title).toBe('Review budget');
+    expect(after.priority).toBe('high');
+    expect(after.dueAt).toBe(at(2026, 5, 11, 9));
+    expect(setQuickAddDate('Pay rent', undefined, at(2026, 5, 10), false, NOW)).toBe('Pay rent today');
+  });
+
+  test('writes a start and end the parser reads back, including past midnight', () => {
+    const cases: [number, number][] = [
+      [at(2026, 5, 11, 15), at(2026, 5, 11, 15, 45)],
+      [at(2026, 5, 23, 10, 15), at(2026, 5, 23, 11)],
+      [at(2027, 0, 4, 23, 30), at(2027, 0, 5, 0, 15)],
+    ];
+    for (const [start, end] of cases) {
+      const p = parseQuickAdd(`Standup ${quickAddDatePhrase(start, true, NOW, end)}`, ctx);
+      expect(p.title).toBe('Standup');
+      expect(p.startAt).toBe(start);
+      expect(p.dueAt).toBe(end);
+    }
+    expect(quickAddDatePhrase(at(2026, 5, 11, 15), true, NOW, at(2026, 5, 11, 15, 45))).toBe('tomorrow from 3pm to 3:45pm');
+  });
+});
+
+describe('quick add suggestions', () => {
+  const at = (input: string) => quickAddSuggestions(input, input.length, ctx);
+  const labels = (input: string) => at(input)?.options.map((o) => o.label);
+
+  test('"#" lists categories, prefix matches first, with a create option for new names', () => {
+    expect(labels('Plan #')).toEqual(['Work', 'Product', 'Marketing', 'Personal', 'Health']);
+    expect(labels('Plan #p')).toEqual(['Product', 'Personal', 'Create “P”']);
+    expect(labels('Plan #work')).toEqual(['Work']);
+    expect(labels('Plan #errands')).toEqual(['Create “Errands”']);
+    expect(at('Plan #')?.kind).toBe('category');
+  });
+
+  test('"!" lists priorities and understands numeric aliases', () => {
+    expect(labels('Plan !')).toEqual(['Urgent', 'High', 'Medium', 'Low']);
+    expect(labels('Plan !h')).toEqual(['High']);
+    expect(labels('Plan !1')).toEqual(['High']);
+    expect(at('Plan !zz')).toBeNull();
+  });
+
+  test('"@" lists Me first, then team members by first or last name', () => {
+    expect(labels('Plan @')?.[0]).toBe('Me');
+    expect(labels('Plan @di')).toEqual(['Diego Ramos']);
+    expect(labels('Plan @ram')).toEqual(['Diego Ramos']);
+    expect(at('Plan @di')?.options[0]?.insert).toBe('@diego');
+  });
+
+  test('plain words suggest dates only from 3 letters and only when no date is set', () => {
+    expect(at('Call to')).toBeNull();
+    expect(labels('Call tom')).toEqual(['Tomorrow']);
+    expect(labels('Call fri')).toEqual(['Friday']);
+    expect(labels('Call nex')).toEqual(['Next week']);
+    expect(at('Call tom')?.options[0]?.at).toBe(new Date(2026, 5, 11).getTime());
+    expect(at('Call friday tom')).toBeNull();
+    expect(at('Call budget')).toBeNull();
+  });
+
+  test('uses the token under the caret, not just the end of the text', () => {
+    const input = 'Plan #pr review';
+    const s = quickAddSuggestions(input, 'Plan #pr'.length, ctx);
+    expect(s?.kind).toBe('category');
+    expect(s?.options[0]?.label).toBe('Product');
+    expect(quickAddSuggestions(input, input.length, ctx)).toBeNull();
+  });
+
+  test('accepting replaces the whole token and leaves the caret after a space', () => {
+    const input = 'Plan #pr review';
+    const s = quickAddSuggestions(input, 'Plan #pr'.length, ctx);
+    const out = applyQuickAddSuggestion(input, s as NonNullable<typeof s>, { insert: '#product' });
+    expect(out.text).toBe('Plan #product review');
+    expect(out.text.slice(0, out.caret)).toBe('Plan #product ');
+    expect(parseQuickAdd(out.text, ctx).categoryId).toBe('cat-product');
+  });
+
+  test('multi-word category names are typed and parsed as slugs', () => {
+    const cats = [...ctx.categories, { id: 'cat-deep', name: 'Deep Work', color: 'blue' as const }];
+    const s = quickAddSuggestions('Focus #deep', 11, { ...ctx, categories: cats });
+    expect(s?.options[0]?.insert).toBe('#deep-work');
+    expect(parseQuickAdd('Focus #deep-work', { ...ctx, categories: cats }).categoryId).toBe('cat-deep');
   });
 });
 

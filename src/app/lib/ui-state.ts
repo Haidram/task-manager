@@ -1,7 +1,8 @@
 import { signal } from '@preact/signals';
 import type { Task } from './types';
 
-export type EditorState = { mode: 'edit'; id: string } | { mode: 'new'; draft: Partial<Task>; inboxId?: string } | null;
+export type QuickReturn = { seed: string; draft: Partial<Task> };
+export type EditorState = { mode: 'edit'; id: string } | { mode: 'new'; draft: Partial<Task>; inboxId?: string; quickReturn?: QuickReturn } | null;
 
 export const editor = signal<EditorState>(null);
 export const paletteOpen = signal(false);
@@ -20,8 +21,15 @@ export function openTask(id: string) {
   history.replaceState(null, '', url);
 }
 
-export function newTask(draft: Partial<Task> = {}, inboxId?: string) {
-  editor.value = { mode: 'new', draft, inboxId };
+export function newTask(draft: Partial<Task> = {}, inboxId?: string, quickReturn?: QuickReturn) {
+  editor.value = { mode: 'new', draft, inboxId, quickReturn };
+}
+
+export function returnToQuickAdd(value: QuickReturn) {
+  editor.value = null;
+  quickAddSeed.value = value.seed;
+  quickAddDraft.value = value.draft;
+  quickAddOpen.value = true;
 }
 
 export function closeEditor() {

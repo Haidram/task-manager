@@ -160,7 +160,7 @@ export function Dialog({
               )}
             </div>
             {!hideTitle && (className.includes('quick-add-dialog')
-              ? <button type="button" aria-label="Close" onClick={onClose} class="inline-flex size-8 items-center justify-center rounded-sm text-secondary hover:bg-hover hover:text-ink text-2xl leading-none">×</button>
+              ? <button type="button" aria-label="Close" onClick={onClose} class="-mr-1.5 inline-flex size-8 items-center justify-center rounded-sm text-ink hover:bg-hover"><Icon name="x" size={20} /></button>
               : <IconButton icon="x" label="Close" size="sm" onClick={onClose} />)}
           </div>
           <div class={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${className.includes('quick-add-dialog') ? 'h-full' : ''}`}>{children}</div>
@@ -279,6 +279,8 @@ export function Popover({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // Also cancel the default so an enclosing modal <dialog> stays open: Escape closes only the panel.
+        e.preventDefault();
         e.stopPropagation();
         close();
       }
