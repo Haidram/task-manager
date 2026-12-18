@@ -271,6 +271,8 @@ function MonthGrid({ cursor, tasks, weekStart, dnd, pickedDay, onPickDay }: { cu
     byDay.set(k, [...(byDay.get(k) ?? []), t]);
   }
   const today = Date.now();
+  // Cells share a fixed 470px: 94px tall in 5-week months fits two chips plus "+N more", 78px in 6-week months fits one.
+  const chipLimit = weeks > 5 ? 1 : 2;
 
   return (
     <div class="w-full max-w-[1062px]">
@@ -293,7 +295,7 @@ function MonthGrid({ cursor, tasks, weekStart, dnd, pickedDay, onPickDay }: { cu
             // biome-ignore lint/a11y/useKeyWithClickEvents: see above.
             <div
               key={k}
-              class={`group relative min-h-0 overflow-hidden border-r border-b border-divider p-2 transition-colors [&:nth-child(7n)]:border-r-0 ${inMonth ? '' : 'bg-panel/40'} ${overDay === k ? 'bg-accent-soft' : ''} ${pickedDay != null && isSameDay(d, pickedDay) ? 'ring-1 ring-inset ring-accent/50' : ''}`}
+              class={`group relative min-h-0 overflow-hidden border-r border-b border-divider px-2 py-1.5 transition-colors [&:nth-child(7n)]:border-r-0 ${inMonth ? '' : 'bg-panel/40'} ${overDay === k ? 'bg-accent-soft' : ''} ${pickedDay != null && isSameDay(d, pickedDay) ? 'ring-1 ring-inset ring-accent/50' : ''}`}
               onDragOver={(e) => {
                 if (!dnd.dragId) return;
                 e.preventDefault();
@@ -308,7 +310,7 @@ function MonthGrid({ cursor, tasks, weekStart, dnd, pickedDay, onPickDay }: { cu
                 setOverDay(null);
               }}
             >
-              <div class="mb-1 flex items-center justify-between">
+              <div class="flex items-center justify-between">
                 <button
                   type="button"
                   onClick={() => onPickDay(d)}
@@ -332,16 +334,16 @@ function MonthGrid({ cursor, tasks, weekStart, dnd, pickedDay, onPickDay }: { cu
                   <span key={t.id} class="size-1.5 rounded-full" style={{ backgroundColor: categoryColor(t) }} />
                 ))}
               </button>
-              <ul class="hidden space-y-1 min-[900px]:block">
-                {list.slice(0, 2).map((t) => (
+              <ul class="hidden space-y-0.5 min-[900px]:block">
+                {list.slice(0, chipLimit).map((t) => (
                   <li key={t.id}>
                     <MonthChip task={t} dnd={dnd} />
                   </li>
                 ))}
-                {list.length > 2 && (
+                {list.length > chipLimit && (
                   <li>
-                    <button type="button" data-more-trigger={k} class="px-1 text-xs text-secondary hover:text-ink hover:underline" onClick={(e) => { e.stopPropagation(); setMoreDay((current) => current === k ? null : k); }}>
-                      +{list.length - 2} more
+                    <button type="button" data-more-trigger={k} class="block h-3.5 px-1 text-xs leading-[14px] text-secondary hover:text-ink hover:underline" onClick={(e) => { e.stopPropagation(); setMoreDay((current) => current === k ? null : k); }}>
+                      +{list.length - chipLimit} more
                     </button>
                   </li>
                 )}
