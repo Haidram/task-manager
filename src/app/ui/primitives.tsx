@@ -8,6 +8,19 @@ import { Icon, type IconName } from './icons';
 /** Preact 11 no longer appends "px" to numeric style values, so lengths must be strings. */
 export const px = (n: number) => `${n}px`;
 
+/** Tracks a CSS media query, e.g. useMedia('(max-width: 767px)'). */
+export function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatches(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return matches;
+}
+
 /* ---------------- Buttons ---------------- */
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -214,19 +227,40 @@ export function ConfirmDialog({
 
 /* ---------------- Popover / menu ---------------- */
 
+/** The open top-level popover: opening another one closes it, so only one is ever open. */
+let activeTop: { id: string; close: () => void } | null = null;
+
 export function Popover({
   trigger,
   children,
   align = 'end',
   width = 220,
   label,
+  kind = 'menu',
+  panelClass,
+  sheet = false,
 }: {
   trigger: (props: { onClick: () => void; 'aria-expanded': boolean; 'aria-haspopup': 'menu' | 'dialog'; ref: (el: HTMLElement | null) => void }) => JSX.Element;
   children: (close: () => void) => ComponentChildren;
   align?: 'start' | 'end';
   width?: number;
   label: string;
+  /**
+   * "dialog": a labelled, focus-trapped panel (for forms such as filters) that grows to its content instead of
+   * scrolling, moves with the page instead of closing, and lets inner controls marked `data-local-escape` handle Escape.
+   */
+  kind?: 'menu' | 'dialog';
+  /** Replaces the panel's surface styles (position and animation are kept). */
+  panelClass?: string;
+  /** On small phones (< 640px), open as a bottom sheet over a dimmed backdrop instead of an anchored panel. */
+  sheet?: boolean;
 }) {
+  const dialog = kind === 'dialog';
+  const small = useMedia('(max-width: 639px)');
+  const asSheet = sheet && small;
+  const popId = useId();
+  /** The popover this one was opened from, if any: its outside-click and Escape handling defer to this one. */
+  const parentId = useRef<string | null>(null);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{
     top: number;
@@ -237,6 +271,16 @@ export function Popover({
   const [host, setHost] = useState<Element | null>(null);
   const triggerEl = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const focused = useRef(false);
+
+  // The panel stays hidden until it's placed, and hidden elements can't take focus: focus it once shown.
+  useEffect(() => {
+    if (!open || !pos || pos.top < 0 || focused.current) return;
+    focused.current = true;
+    const el = panel.current;
+    if (dialog) (el?.querySelector<HTMLElement>('[data-autofocus]') ?? el?.querySelector<HTMLElement>('button,select,input,a'))?.focus();
+    else el?.querySelector<HTMLElement>('[role="menuitem"],[role="menuitemradio"],button,input,a')?.focus();
+  }, [open, pos]);
 
   const close = (refocus = true) => {
     setOpen(false);
@@ -248,12 +292,23 @@ export function Popover({
     if (!r) return;
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
+    if (asSheet) return setPos({ top: 0, left: 0, maxH: vh, width: vw });
     // Never wider than the viewport, and always fully on screen.
     const w = Math.min(width, vw - 16);
     let left = align === 'end' ? r.right - w : r.left;
     left = Math.max(8, Math.min(left, vw - w - 8));
     const below = vh - r.bottom - 12;
     const above = r.top - 12;
+    if (dialog) {
+      // Below the trigger, shifted up just enough to stay on screen. The first time, it's measured hidden; after that
+      // it moves in place, so it never hides (and drops focus) while open.
+      const at = (h: number) => setPos({ top: Math.max(8, Math.min(r.bottom + 6, vh - h - 8)), left, maxH: vh - 16, width: w });
+      const h = panel.current?.offsetHeight ?? 0;
+      if (h) return at(h);
+      setPos({ top: -1, left, maxH: vh - 16, width: w });
+      requestAnimationFrame(() => at(panel.current?.offsetHeight ?? 0));
+      return;
+    }
     if (below < 240 && above > below) {
       setPos({ top: -1, left, maxH: Math.min(420, above), width: w });
       requestAnimationFrame(() => {
@@ -271,14 +326,24 @@ export function Popover({
   useLayoutEffect(() => {
     if (!open) return;
     place();
-    const first = panel.current?.querySelector<HTMLElement>('[role="menuitem"],[role="menuitemradio"],button,input,a');
-    first?.focus();
+    focused.current = false;
+    if (!parentId.current) {
+      if (activeTop && activeTop.id !== popId) activeTop.close();
+      activeTop = { id: popId, close: () => close(false) };
+    }
+    const childSelector = `[data-popover-parent="${popId}"]`;
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (!panel.current?.contains(t) && !triggerEl.current?.contains(t)) close(false);
+      if (panel.current?.contains(t) || triggerEl.current?.contains(t)) return;
+      // A menu opened from inside this panel is part of it, and toasts (Undo) act on what the panel shows.
+      if ((t as Element).closest?.(`${childSelector},[data-popover-safe]`)) return;
+      close(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // An open child menu closes first.
+        if (document.querySelector(childSelector)) return;
+        if (dialog && (e.target as Element | null)?.closest?.('[data-local-escape]')) return;
         // Also cancel the default so an enclosing modal <dialog> stays open: Escape closes only the panel.
         e.preventDefault();
         e.stopPropagation();
@@ -287,13 +352,15 @@ export function Popover({
     };
     const onScroll = (e: Event) => {
       if (panel.current?.contains(e.target as Node)) return;
-      close(false);
+      if (dialog) place();
+      else close(false);
     };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', onScroll);
     document.addEventListener('scroll', onScroll, true);
     return () => {
+      if (activeTop?.id === popId) activeTop = null;
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onScroll);
@@ -301,7 +368,28 @@ export function Popover({
     };
   }, [open]);
 
+  // Switching between sheet and anchored layouts (rotating a phone, resizing) re-places an open panel.
+  useEffect(() => {
+    if (open) place();
+  }, [asSheet]);
+
   const onPanelKey = (e: KeyboardEvent) => {
+    if (dialog) {
+      // Keep Tab inside the dialog while it's open.
+      if (e.key !== 'Tab') return;
+      const items = [...(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]),select:not([disabled]),input:not([disabled]),a[href],[tabindex="0"]') ?? [])];
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const items = [...(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"],[role="menuitemradio"]') ?? [])];
     if (!items.length) return;
@@ -318,10 +406,11 @@ export function Popover({
           // Render at the top level (or inside the open modal dialog, which makes everything else inert),
           // so ancestors with transforms or backdrop filters can't offset the fixed-position panel.
           setHost(triggerEl.current?.closest('dialog[open]') ?? document.body);
+          parentId.current = triggerEl.current?.closest('[data-popover]')?.getAttribute('data-popover') ?? null;
           setOpen((o) => !o);
         },
         'aria-expanded': open,
-        'aria-haspopup': 'menu',
+        'aria-haspopup': kind,
         ref: (el) => {
           triggerEl.current = el;
         },
@@ -329,23 +418,31 @@ export function Popover({
       {open &&
         host &&
         createPortal(
-          <div
-            ref={panel}
-            role="menu"
-            aria-label={label}
-            tabIndex={-1}
-            onKeyDown={onPanelKey}
-            style={{
-              top: px(pos?.top ?? -9999),
-              left: px(pos?.left ?? -9999),
-              width: px(pos?.width ?? width),
-              maxHeight: pos ? px(pos.maxH) : undefined,
-              visibility: pos && pos.top >= 0 ? 'visible' : 'hidden',
-            }}
-            class="fixed z-50 animate-pop-in overflow-y-auto overscroll-contain rounded-md border border-divider bg-elevated p-1 shadow-float"
-          >
-            {children(() => close())}
-          </div>,
+          <>
+            {asSheet && <div class="fixed inset-0 z-50 animate-fade-in bg-black/50" aria-hidden="true" />}
+            <div
+              ref={panel}
+              // Role, name and key handling vary with `kind`, so they're passed together.
+              {...{ role: kind, 'aria-modal': dialog ? 'true' : undefined, 'aria-label': label, onKeyDown: onPanelKey }}
+              data-popover={popId}
+              data-popover-parent={parentId.current ?? undefined}
+              tabIndex={-1}
+              style={
+                asSheet
+                  ? undefined
+                  : {
+                      top: px(pos?.top ?? -9999),
+                      left: px(pos?.left ?? -9999),
+                      width: px(pos?.width ?? width),
+                      maxHeight: pos && !dialog ? px(pos.maxH) : undefined,
+                      visibility: pos && pos.top >= 0 ? 'visible' : 'hidden',
+                    }
+              }
+              class={`fixed z-50 ${asSheet ? 'inset-x-0 bottom-0 max-h-[88dvh] animate-sheet-in rounded-b-none! pb-[env(safe-area-inset-bottom)]' : 'animate-pop-in'} ${panelClass ?? 'overflow-y-auto overscroll-contain rounded-md border border-divider bg-elevated p-1 shadow-float'}`}
+            >
+              {children(() => close())}
+            </div>
+          </>,
           host,
         )}
     </>
@@ -359,13 +456,20 @@ export function MenuItem({
   danger,
   checked,
   hint,
+  disabled,
+  iconSize = 15,
+  class: cls = '',
 }: {
+  iconSize?: number;
   icon?: IconName;
   children: ComponentChildren;
   onSelect: () => void;
   danger?: boolean;
   checked?: boolean;
   hint?: ComponentChildren;
+  disabled?: boolean;
+  /** Extra classes, e.g. a taller row. */
+  class?: string;
 }) {
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: role is menuitemradio whenever aria-checked is set.
@@ -374,9 +478,11 @@ export function MenuItem({
       role={checked === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={checked}
       onClick={onSelect}
-      class={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none ${danger ? 'text-danger' : 'text-ink'}`}
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
+      class={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-60 ${danger ? 'text-danger' : 'text-ink'} ${cls}`}
     >
-      {icon && <Icon name={icon} size={15} class={danger ? '' : 'text-secondary'} />}
+      {icon && <Icon name={icon} size={iconSize} class={`shrink-0 ${danger ? '' : 'text-secondary'}`} />}
       <span class="min-w-0 flex-1 truncate">{children}</span>
       {hint}
       {checked && <Icon name="check" size={14} class="text-ink" />}
@@ -491,8 +597,11 @@ const RING: Record<Priority, string> = {
   low: 'border-mute',
 };
 
-/** Completion checkbox. The ring colour shows priority; dashed means perpetual or blocked. */
-export function CompleteToggle({ task, onToggle, blocked }: { task: Task; onToggle: () => void; blocked?: boolean }) {
+/**
+ * Completion checkbox. The ring colour shows priority (or is neutral where a priority column sits beside it);
+ * dashed means perpetual or blocked.
+ */
+export function CompleteToggle({ task, onToggle, blocked, neutral = false }: { task: Task; onToggle: () => void; blocked?: boolean; neutral?: boolean }) {
   const done = task.status === 'done';
   const perpetual = task.type === 'perpetual';
   const label = perpetual ? `Log completion of “${task.title}”` : done ? `Reopen “${task.title}”` : `Complete “${task.title}”`;
@@ -509,7 +618,7 @@ export function CompleteToggle({ task, onToggle, blocked }: { task: Task; onTogg
         onToggle();
       }}
       class={`group/check relative inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-[background-color,border-color,transform] duration-150 active:scale-90 ${
-        done ? 'border-brand bg-brand text-on-inverse' : `${RING[task.priority]} ${blocked || perpetual ? 'border-dashed' : ''} hover:bg-hover`
+        done ? 'border-brand bg-brand text-on-inverse' : `${neutral ? 'border-secondary' : RING[task.priority]} ${blocked || perpetual ? 'border-dashed' : ''} hover:bg-hover`
       }`}
     >
       <Icon name="check" size={13} class={done ? '' : 'opacity-0 transition-opacity group-hover/check:opacity-50'} />
@@ -639,4 +748,152 @@ export function Switch({ checked, onChange, label, description }: { checked: boo
 
 export function Skeleton({ class: cls = '' }: { class?: string }) {
   return <div class={`animate-shimmer rounded-sm bg-hover ${cls}`} />;
+}
+
+/* ---------------- Listbox select ---------------- */
+
+export interface ListboxOption<T extends string> {
+  value: T;
+  label: string;
+  /** CSS colour of a small dot shown before the label (e.g. a category colour). */
+  dot?: string;
+}
+
+/**
+ * A select whose options can carry a colour dot, following the ARIA listbox pattern: the button opens the list, arrow
+ * keys, Home and End move, Enter or Space picks, Escape or Tab closes it and returns focus to the button. Marked
+ * `data-local-escape` so a surrounding dialog Popover leaves Escape to it.
+ */
+export function ListboxSelect<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  autoFocus,
+}: {
+  label: string;
+  value: T;
+  options: ListboxOption<T>[];
+  onChange: (v: T) => void;
+  autoFocus?: boolean;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  /** Open upwards when the list wouldn't fit below the button. */
+  const [up, setUp] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const index = Math.max(0, options.findIndex((o) => o.value === value));
+  const current = options[index];
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setUp(false);
+      return;
+    }
+    setActive(index);
+    const b = button.current?.getBoundingClientRect();
+    const h = list.current?.offsetHeight ?? 0;
+    if (b && b.bottom + 4 + h > window.innerHeight - 8 && b.top - 4 - h >= 8) setUp(true);
+    list.current?.focus();
+    const onDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (open) list.current?.querySelector(`#${CSS.escape(`${id}-o${active}`)}`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, open]);
+
+  const dismiss = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  const pick = (o: ListboxOption<T> | undefined) => {
+    if (o) onChange(o.value);
+    dismiss();
+  };
+
+  const onListKey = (e: KeyboardEvent) => {
+    const last = options.length - 1;
+    const moves: Record<string, number> = { ArrowDown: Math.min(last, active + 1), ArrowUp: Math.max(0, active - 1), Home: 0, End: last };
+    if (e.key in moves) {
+      e.preventDefault();
+      setActive(moves[e.key] ?? 0);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      pick(options[active]);
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      e.stopPropagation();
+      dismiss();
+    }
+  };
+
+  const dot = (color?: string) => color && <span class="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />;
+
+  return (
+    <div ref={root} class="relative" data-local-escape={open ? '' : undefined}>
+      <span id={`${id}-label`} class="mb-1.5 block text-[13px] font-medium text-secondary">
+        {label}
+      </span>
+      <button
+        ref={button}
+        type="button"
+        id={`${id}-button`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-labelledby={`${id}-label ${id}-button`}
+        data-autofocus={autoFocus ? '' : undefined}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            setOpen(true);
+          } else if (e.key === 'Escape' && open) {
+            e.preventDefault();
+            dismiss();
+          }
+        }}
+        class="flex h-10 w-full items-center gap-2 rounded-sm border border-divider bg-surface px-3 text-left text-sm text-ink transition-[border-color,box-shadow] hover:border-mute/60 focus-visible:border-ring focus-visible:shadow-[0_0_0_3px_color-mix(in_oklab,var(--ring),transparent_75%)] focus-visible:outline-none"
+      >
+        {dot(current?.dot)}
+        <span class="min-w-0 flex-1 truncate">{current?.label}</span>
+        <Icon name="chevronDown" size={14} class={`shrink-0 text-secondary transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div
+          ref={list}
+          role="listbox"
+          tabIndex={-1}
+          aria-labelledby={`${id}-label`}
+          aria-activedescendant={`${id}-o${active}`}
+          onKeyDown={onListKey}
+          class={`absolute right-0 left-0 z-20 max-h-60 overflow-y-auto overscroll-contain rounded-sm border border-divider bg-elevated p-1 shadow-float focus:outline-none ${up ? 'bottom-[44px]' : 'top-full mt-1'}`}
+        >
+          {options.map((o, i) => (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection is handled by the listbox (aria-activedescendant).
+            <div
+              key={o.value}
+              id={`${id}-o${i}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={o.value === value}
+              onPointerMove={() => setActive(i)}
+              onClick={() => pick(o)}
+              class={`flex h-9 cursor-pointer items-center gap-2 rounded-[7px] px-2.5 text-sm ${i === active ? 'bg-hover text-ink' : 'text-secondary'}`}
+            >
+              {dot(o.dot)}
+              <span class="min-w-0 flex-1 truncate">{o.label}</span>
+              {o.value === value && <Icon name="check" size={14} class="shrink-0 text-accent" />}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

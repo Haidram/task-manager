@@ -143,3 +143,17 @@ export function formatDuration(min: number): string {
   const m = min % 60;
   return m ? `${h}h ${m}m` : `${h}h`;
 }
+
+/** Compact due label for tables: "Today, 11 AM", "Tomorrow, 9:30 AM", "Dec 18, 9 AM" or a bare day for all-day tasks. */
+export function formatDueShort(t: number, allDay: boolean, now = Date.now()): string {
+  const diff = Math.round((startOfDay(t).getTime() - startOfDay(now).getTime()) / DAY);
+  let day: string;
+  if (rtf && Math.abs(diff) <= 1) {
+    const s = rtf.format(diff, 'day');
+    day = s.charAt(0).toUpperCase() + s.slice(1);
+  } else if (new Date(t).getFullYear() !== new Date(now).getFullYear()) day = fmt({ month: 'short', day: 'numeric', year: 'numeric' }).format(t);
+  else day = formatDate(t);
+  if (allDay) return day;
+  const time = new Date(t).getMinutes() === 0 ? fmt({ hour: 'numeric' }).format(t) : formatTime(t);
+  return `${day}, ${time}`;
+}

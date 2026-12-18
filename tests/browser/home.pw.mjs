@@ -60,13 +60,13 @@ test('quick add creates a task from natural language and undo removes it', async
 
   await page.goto('/app/tasks?q=Write%20test%20plan');
   await expect(page.getByRole('button', { name: 'Write test plan', exact: true })).toBeVisible();
-  const row = page.getByRole('listitem').filter({ hasText: 'Write test plan' });
+  const row = page.getByRole('row').filter({ hasText: 'Write test plan' });
   await expect(row).toContainText('High');
   await expect(row).toContainText('Work');
   await expect(row).toContainText('Tomorrow');
 
   await page.getByRole('button', { name: 'Actions for “Write test plan”' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(page.getByRole('button', { name: 'Write test plan', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Write test plan', exact: true })).toBeVisible();
@@ -76,10 +76,12 @@ test('quick entry matches the reference dimensions and keeps its footer at the b
   await page.goto('/login');
   await signIn(page, `quickentry-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await expect(dialog).toBeVisible();
+  // Measure after the pop-in animation, which scales the dialog up from 98%.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const modalBox = await dialog.boundingBox();
   const footerBox = await dialog.locator('#quick-add > div').nth(1).boundingBox();
   expect(modalBox?.width).toBe(680);
@@ -132,7 +134,7 @@ test('signing out ends the session', async ({ page }) => {
   await page.goto('/login');
   await signIn(page);
   await page.getByRole('button', { name: 'Account menu' }).click();
-  await page.getByRole('menuitem', { name: 'Log Out' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await page.waitForURL(/\/login/);
   await page.goto('/app');
   await expect(page).toHaveURL(/\/login\?next=/);
@@ -189,10 +191,12 @@ test('home and insights show figures from the server', async ({ page }) => {
   expect((await page.request.get('/api/analytics?tz=Not/AZone')).status()).toBe(400);
 
   await page.goto('/app/insights');
-  await expect(page.getByRole('heading', { name: 'Created vs. completed' })).toBeVisible();
-  await expect(page.getByText('Deadline adherence')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Task activity' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Deadline breakdown' })).toBeVisible();
   await page.getByRole('radio', { name: '1 year' }).click();
-  await expect(page.getByRole('radio', { name: 'Monthly' })).toBeVisible();
+  await expect(page).toHaveURL(/range=365/);
+  // Long ranges default to weekly bars.
+  await expect(page.getByRole('radio', { name: 'Weekly' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -294,25 +298,22 @@ test('weekly calendar header, all-day row, and hour columns stay aligned', async
   await page.goto('/app/calendar?view=week');
   await expect(page.getByRole('heading', { name: 'Calendar', level: 1 })).toBeVisible();
 
-  const allDayRow = page.getByText('All day', { exact: true }).locator('..');
-  const headerRow = allDayRow.locator('xpath=preceding-sibling::div[1]');
-  const hoursRow = allDayRow.locator('..').locator('xpath=following-sibling::div[1]');
-
-  const [headerBoxes, allDayBoxes, hoursBoxes] = await Promise.all([
-    headerRow.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),
-    allDayRow.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),
-    hoursRow.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),
-  ]);
-
-  expect(headerBoxes).toHaveLength(8);
-  expect(allDayBoxes).toHaveLength(8);
+  // Header and (when shown) all-day rows sit in a sticky block above the hours grid; every row has the gutter + 7 days.
+  const hoursRow = page.locator('[data-day]').first().locator('..');
+  const stickyRows = hoursRow.locator('xpath=preceding-sibling::div[1]').locator('> div');
+  const boxes = (row) => row.locator('> div').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+  const hoursBoxes = await boxes(hoursRow);
   expect(hoursBoxes).toHaveLength(8);
+  const rows = await stickyRows.count();
+  expect(rows).toBeGreaterThanOrEqual(1);
 
-  for (let i = 0; i < 8; i++) {
-    expect(Math.abs(headerBoxes[i].x - hoursBoxes[i].x)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(headerBoxes[i].width - hoursBoxes[i].width)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(allDayBoxes[i].x - hoursBoxes[i].x)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(allDayBoxes[i].width - hoursBoxes[i].width)).toBeLessThanOrEqual(0.5);
+  for (let r = 0; r < rows; r++) {
+    const rowBoxes = await boxes(stickyRows.nth(r));
+    expect(rowBoxes).toHaveLength(8);
+    for (let i = 0; i < 8; i++) {
+      expect(Math.abs(rowBoxes[i].x - hoursBoxes[i].x)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(rowBoxes[i].width - hoursBoxes[i].width)).toBeLessThanOrEqual(0.5);
+    }
   }
 });
 
@@ -320,7 +321,7 @@ test('a single time is a deadline; switching to start & end offers duration pres
   await page.goto('/login');
   await signIn(page, `duration-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill('Design sync Friday 2pm');
@@ -358,7 +359,7 @@ test('switching a start & end task back to deadline keeps one time', async ({ pa
   await page.goto('/login');
   await signIn(page, `deadline-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill('Ship report Friday 10am');
@@ -381,7 +382,7 @@ test('editing an all-day task can switch to start & end with duration presets', 
   await page.goto('/login');
   await signIn(page, `edit-duration-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const quick = page.getByRole('dialog', { name: 'Add task' });
   await quick.getByLabel('Task').fill('Plan offsite tomorrow');
   const created = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
@@ -411,7 +412,7 @@ test('date presets set today, tomorrow or a picked date and keep the time', asyn
   await page.goto('/login');
   await signIn(page, `date-presets-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const quick = page.getByRole('dialog', { name: 'Add task' });
   await quick.getByLabel('Task').fill('Call vendor');
   await quick.getByRole('button', { name: 'Add details' }).click();
@@ -454,7 +455,7 @@ test('time presets set the due time or the start time and keep the duration', as
   await page.goto('/login');
   await signIn(page, `time-presets-${Date.now()}@example.com`);
   await page.goto('/app/tasks');
-  await page.getByRole('button', { name: 'New Task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const quick = page.getByRole('dialog', { name: 'Add task' });
   await quick.getByLabel('Task').fill('Pay rent');
   await quick.getByRole('button', { name: 'Add details' }).click();

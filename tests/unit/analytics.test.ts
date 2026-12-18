@@ -4,6 +4,7 @@ import {
 	analyticsSql,
 	buildAnalytics,
 	DAY_MS,
+	dayOfKey,
 	dayStart,
 	localDay,
 	localDaySql,
@@ -487,6 +488,54 @@ describe("aggregates from D1", () => {
 					),
 				),
 			).not.toMatch(/SCAN tasks\b/);
+	});
+});
+
+describe("filters, custom ranges and most-rescheduled tasks", () => {
+	const base = { tz: "Asia/Kolkata", days: 7, now: NOW };
+
+	test("most-rescheduled tasks come from the change history, with postponements", async () => {
+		const a = await readAnalytics(d1, "a1", base);
+		// t4 moved twice this period (once later, once earlier); t2's move was in the previous period.
+		expect(a.rescheduledTop).toEqual([{ taskId: "t4", changes: 2, postponed: 1 }]);
+	});
+
+	test("category, priority and uncategorised filters narrow every aggregate", async () => {
+		const work = await readAnalytics(d1, "a1", { ...base, filter: { category: "work" } });
+		expect(work.current).toMatchObject({ completed: 2, created: 2, reschedules: 0 });
+		expect(work.previous).toMatchObject({ completed: 1, reschedules: 1 });
+		expect(work.rescheduledTop).toEqual([]);
+		expect(work.byCategory.map((b) => b.key)).toEqual(["work"]);
+
+		const high = await readAnalytics(d1, "a1", { ...base, filter: { priority: "high" } });
+		expect(high.current.completed).toBe(1);
+		expect(high.previous.completed).toBe(1);
+
+		const none = await readAnalytics(d1, "a1", { ...base, filter: { category: "" } });
+		expect(none.current.completed).toBe(2); // t3 and t12
+		expect(none.rescheduledTop.map((r) => r.taskId)).toEqual(["t4"]);
+
+		const nobody = await readAnalytics(d1, "a1", { ...base, filter: { assignee: "someone-else" } });
+		expect(nobody.current).toMatchObject({ completed: 0, created: 0, deadlinesDue: 0, reschedules: 0 });
+		expect(nobody.recurring).toEqual([]);
+	});
+
+	test("a custom range ends on its last day; streaks still run to today", async () => {
+		const today = Date.UTC(2026, 11, 15) / DAY_MS;
+		const full = await readAnalytics(d1, "a1", base);
+		const a = await readAnalytics(d1, "a1", { ...base, end: today - 1 });
+		expect(a.today).toBe(today - 1);
+		expect(a.start).toBe(today - 7);
+		expect(a.current.completed).toBe(3); // t8, t3, t2 — t1 and t12 fall on the 15th
+		expect(a.streak).toEqual(full.streak);
+		// An end in the future is clamped to today.
+		expect((await readAnalytics(d1, "a1", { ...base, end: today + 5 })).today).toBe(today);
+	});
+
+	test("dayOfKey reads calendar dates and rejects impossible ones", () => {
+		expect(dayOfKey("2026-12-15")).toBe(Date.UTC(2026, 11, 15) / DAY_MS);
+		expect(dayOfKey("2026-02-30")).toBeNull();
+		expect(dayOfKey("15/12/2026")).toBeNull();
 	});
 });
 
