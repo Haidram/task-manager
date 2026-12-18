@@ -132,6 +132,11 @@ interface EventRow {
   tasks: number;
   later: number;
 }
+interface TopRescheduledRow {
+  task_id: string;
+  n: number;
+  later: number;
+}
 interface OccurrenceRow {
   series: string;
   cur: number;
@@ -140,10 +145,20 @@ interface OccurrenceRow {
   on_schedule: number;
 }
 
+/*
+ * Optional filters, bound as ?6 category ('' = uncategorised), ?7 priority, ?8 assignee; NULL means any. They're plain
+ * predicates on rows the range scan already reads, so an unfiltered request reads exactly what it did before.
+ * Statements that don't use ?4/?5 bind NULL there to keep the numbering.
+ */
+const TASK_FILTER = `(?6 IS NULL OR COALESCE(category_id, '') = ?6) AND (?7 IS NULL OR priority = ?7) AND (?8 IS NULL OR assignee_id = ?8)`;
+/** For history tables: only when a filter is set, the matching task ids (one primary-key range read of the user's tasks). */
+const EVENT_FILTER = `(?6 IS NULL AND ?7 IS NULL AND ?8 IS NULL OR task_id IN (SELECT id FROM tasks WHERE user_id = ?1 AND ${TASK_FILTER}))`;
+
 export function analyticsSql(segs: Segments) {
   const ld = (c: string) => localDaySql(c, segs);
   // All-day deadlines last until the end of their local day.
   const onTime = `CASE WHEN all_day = 1 THEN ${ld('completed_at')} <= ${ld('due_at')} ELSE completed_at <= due_at END`;
+  const later = `(from_value IS NOT NULL AND to_value IS NOT NULL AND to_value > from_value)`;
   return {
     /** ?1 user, ?2 from, ?3 until. Final completions (status still done) per local day × category × priority. */
     completions: `SELECT ${ld('completed_at')} AS day, category_id AS cat, priority, COUNT(*) AS n,
@@ -152,21 +167,29 @@ export function analyticsSql(segs: Segments) {
       SUM(CASE WHEN completed_at > created_at THEN completed_at - created_at ELSE 0 END) AS cycle_ms,
       SUM(completed_at > created_at) AS cycle_n
       FROM tasks WHERE user_id = ?1 AND completed_at >= ?2 AND completed_at < ?3 AND status = 'done' AND type = 'one_time' AND deleted_at IS NULL
+        AND ${TASK_FILTER}
       GROUP BY day, cat, priority`,
     /** ?1 user, ?2 from, ?3 until. */
     created: `SELECT ${ld('created_at')} AS day, COUNT(*) AS n FROM tasks
-      WHERE user_id = ?1 AND created_at >= ?2 AND created_at < ?3 AND deleted_at IS NULL GROUP BY day`,
-    /** ?1 user, ?2 from, ?3 now, ?4 current-period start, ?5 today. Deadlines that have passed, met or missed. */
+      WHERE user_id = ?1 AND created_at >= ?2 AND created_at < ?3 AND deleted_at IS NULL AND ${TASK_FILTER} GROUP BY day`,
+    /** ?1 user, ?2 from, ?3 now (or the period end, if earlier), ?4 current-period start, ?5 today. Deadlines that have passed, met or missed. */
     deadlines: `SELECT (due_at >= ?4) AS cur, (recurrence_freq IS NOT NULL) AS rec, COUNT(*) AS due,
       SUM(status = 'done') AS done,
       SUM(status = 'done' AND completed_at IS NOT NULL AND ${onTime}) AS met
       FROM tasks WHERE user_id = ?1 AND due_at >= ?2 AND due_at < ?3 AND type = 'one_time' AND deleted_at IS NULL
-        AND (all_day = 0 OR ${ld('due_at')} < ?5)
+        AND (all_day = 0 OR ${ld('due_at')} < ?5) AND ${TASK_FILTER}
       GROUP BY cur, rec`,
     /** ?1 user, ?2 from, ?3 until, ?4 current-period start. */
     events: `SELECT (at >= ?4) AS cur, type, COUNT(*) AS n, COUNT(DISTINCT task_id) AS tasks,
-      SUM(type = 'rescheduled' AND from_value IS NOT NULL AND to_value IS NOT NULL AND to_value > from_value) AS later
-      FROM task_events WHERE user_id = ?1 AND at >= ?2 AND at < ?3 AND type IN ('rescheduled', 'reopened') GROUP BY cur, type`,
+      SUM(type = 'rescheduled' AND ${later}) AS later
+      FROM task_events WHERE user_id = ?1 AND at >= ?2 AND at < ?3 AND type IN ('rescheduled', 'reopened') AND ${EVENT_FILTER} GROUP BY cur, type`,
+    /**
+     * ?1 user, ?3 until, ?4 current-period start. The tasks whose due date moved most often in the current period,
+     * with how many of those moves were later (postponed). Moves recorded without both dates count only as changes.
+     */
+    topRescheduled: `SELECT task_id, COUNT(*) AS n, SUM(${later}) AS later
+      FROM task_events WHERE user_id = ?1 AND at >= ?4 AND at < ?3 AND type = 'rescheduled' AND ${EVENT_FILTER}
+      GROUP BY task_id ORDER BY n DESC, MAX(at) DESC LIMIT 8`,
     /**
      * ?1 user, ?2 from, ?3 until. Days with any completion: done one-time tasks (recurring instances included) and
      * repeating/perpetual occurrences, ignoring tasks in Trash. Home's localMomentum() applies the same rule to the
@@ -181,7 +204,7 @@ export function analyticsSql(segs: Segments) {
     /** ?1 user, ?2 from, ?3 until, ?4 current-period start. */
     occurrences: `SELECT series_id AS series, (completed_at >= ?4) AS cur, COUNT(*) AS n, COUNT(DISTINCT ${ld('completed_at')}) AS days,
       SUM(due_at IS NULL OR ${ld('completed_at')} <= ${ld('due_at')}) AS on_schedule
-      FROM task_occurrences WHERE user_id = ?1 AND completed_at >= ?2 AND completed_at < ?3 GROUP BY series, cur`,
+      FROM task_occurrences WHERE user_id = ?1 AND completed_at >= ?2 AND completed_at < ?3 AND ${EVENT_FILTER} GROUP BY series, cur`,
   };
 }
 
@@ -241,6 +264,8 @@ export interface Analytics {
   recurring: { seriesId: string; completed: number; onSchedule: number; activeDays: number; previous: number }[];
   /** Least-squares slope of daily completions in the current period, per week. */
   trendPerWeek: number;
+  /** Tasks whose due date moved most often in the current period (from the change history; never estimated). */
+  rescheduledTop: { taskId: string; changes: number; postponed: number }[];
 }
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
@@ -282,31 +307,56 @@ export function slope(values: number[]): number {
   return den ? num / den : 0;
 }
 
+export interface AnalyticsFilter {
+  /** Category id, or '' for uncategorised. */
+  category?: string | null;
+  priority?: string | null;
+  assignee?: string | null;
+}
+
 export interface AnalyticsQuery {
   tz: string;
   days: number;
   now: number;
+  /** Last local day of the period (days since 1970-01-01). Defaults to today; never later than today. */
+  end?: number;
+  filter?: AnalyticsFilter;
+}
+
+/** Local day number of a `YYYY-MM-DD` calendar date, or null when malformed. */
+export function dayOfKey(key: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!m) return null;
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const d = new Date(ms);
+  if (d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3])) return null;
+  return ms / DAY_MS;
 }
 
 export async function readAnalytics(d: D1Database, userId: string, q: AnalyticsQuery): Promise<Analytics & { version: number }> {
   const { tz, days, now } = q;
-  const back = Math.max(2 * days, STREAK_WINDOW_DAYS) + 2;
+  const realToday = localDay(now, tzSegments(tz, now - DAY_MS, now + DAY_MS));
+  const end = Math.min(q.end ?? realToday, realToday);
+  const back = Math.max(realToday - end + 2 * days, STREAK_WINDOW_DAYS) + 2;
   const segs = tzSegments(tz, now - back * DAY_MS, now + 2 * DAY_MS);
   const today = localDay(now, segs);
-  const start = today - days + 1;
+  const start = end - days + 1;
   const from = dayStart(start - days, segs);
   const curFrom = dayStart(start, segs);
-  const until = dayStart(today + 1, segs);
+  const until = dayStart(end + 1, segs);
   const streakFrom = dayStart(today - STREAK_WINDOW_DAYS + 1, segs);
   const sql = analyticsSql(segs);
+  const f = q.filter ?? {};
+  const filters = [f.category ?? null, f.priority ?? null, f.assignee ?? null] as const;
 
-  const [completions, created, deadlines, events, active, occurrences, sync] = await d.batch([
-    d.prepare(sql.completions).bind(userId, from, until),
-    d.prepare(sql.created).bind(userId, from, until),
-    d.prepare(sql.deadlines).bind(userId, from, now, curFrom, today),
-    d.prepare(sql.events).bind(userId, from, until, curFrom),
-    d.prepare(sql.activeDays).bind(userId, streakFrom, until),
-    d.prepare(sql.occurrences).bind(userId, from, until, curFrom),
+  const [completions, created, deadlines, events, active, occurrences, top, sync] = await d.batch([
+    d.prepare(sql.completions).bind(userId, from, until, null, null, ...filters),
+    d.prepare(sql.created).bind(userId, from, until, null, null, ...filters),
+    d.prepare(sql.deadlines).bind(userId, from, Math.min(now, until), curFrom, today, ...filters),
+    d.prepare(sql.events).bind(userId, from, until, curFrom, null, ...filters),
+    d.prepare(sql.activeDays).bind(userId, streakFrom, dayStart(today + 1, segs)),
+    d.prepare(sql.occurrences).bind(userId, from, until, curFrom, null, ...filters),
+    d.prepare(sql.topRescheduled).bind(userId, null, until, curFrom, null, ...filters),
     // The sync version these figures reflect, so the client can reuse them until something changes.
     d.prepare('SELECT version FROM sync_state WHERE user_id = ?').bind(userId),
   ]);
@@ -314,7 +364,9 @@ export async function readAnalytics(d: D1Database, userId: string, q: AnalyticsQ
   const built = buildAnalytics({
     tz,
     days,
-    today,
+    today: end,
+    streakToday: today,
+    topRescheduled: rows<TopRescheduledRow>(top),
     completions: rows<CompletionRow>(completions),
     created: rows<DayCount>(created),
     deadlines: rows<DeadlineRow>(deadlines),
@@ -339,6 +391,9 @@ export function buildAnalytics(r: {
   events: EventRow[];
   activeDays: number[];
   occurrences: OccurrenceRow[];
+  /** The real today, when the period ends earlier (custom ranges); streaks always run to today. */
+  streakToday?: number;
+  topRescheduled?: TopRescheduledRow[];
 }): Analytics {
   const { days, today } = r;
   const start = today - days + 1;
@@ -453,8 +508,9 @@ export function buildAnalytics(r: {
       .sort((a, b) => b.completed - a.completed || b.day - a.day)
       .slice(0, 3)
       .map(({ day, completed }) => ({ day, completed })),
-    streak: streaks(r.activeDays, today),
+    streak: streaks(r.activeDays, r.streakToday ?? today),
     recurring: [...recurring.values()].sort((a, b) => b.completed - a.completed || b.previous - a.previous),
     trendPerWeek: slope(current.map((s) => s.completed)) * 7,
+    rescheduledTop: (r.topRescheduled ?? []).map((x) => ({ taskId: String(x.task_id), changes: N(x.n), postponed: N(x.later) })),
   };
 }
