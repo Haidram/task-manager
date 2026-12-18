@@ -126,9 +126,14 @@ test('the Tasks list drops columns and then stacks rows on narrow screens', asyn
   await page.setViewportSize({ width: 900, height: 768 });
   await expect(page.getByRole('columnheader', { name: 'Category' })).toBeHidden();
 
-  await page.setViewportSize({ width: 390, height: 800 });
+  // Small tablets stack the rows as cards with the status pill.
+  await page.setViewportSize({ width: 700, height: 800 });
   await expect(page.getByRole('table')).toHaveCount(0);
   const card = page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').filter({ hasText: 'Gamma notes' });
   await expect(card).toContainText('To do');
   await expect(card).toContainText('Work');
+
+  // Phones use the compact frame 10 list (covered in mobile-tasks.pw.mjs).
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.locator('[data-task-row]').filter({ hasText: 'Gamma notes' })).toContainText('Work');
 });

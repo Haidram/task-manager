@@ -171,6 +171,8 @@
   main.app-main[data-mobile-action="fab"] { padding-bottom: max(calc(64px + 16px + 56px + 16px + env(safe-area-inset-bottom)), var(--fab-clear, 0px)); }
   /* Toasts sit above the tabs instead of over them. */
   [data-toaster] { bottom: calc(64px + env(safe-area-inset-bottom)); }
+  /* …and above the inline Add task row or the bulk bar, so Undo never covers them. */
+  html:has([data-mobile-actions], [data-mobile-bulk]) [data-toaster] { bottom: calc(64px + 60px + env(safe-area-inset-bottom)); }
   /* Plan my day opens as a bottom sheet over the page. */
   dialog.plan-dialog {
     width: 100%;
@@ -196,6 +198,10 @@
     animation: sheet-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   dialog.sheet-dialog > div > div:first-child { border-bottom: 0; padding-inline: 18px; }
+  /* Task filters (frame 12): a page-sized title, and the X sized for a thumb. */
+  dialog.filter-sheet > div > div:first-child { padding-top: 22px; align-items: center; }
+  dialog.filter-sheet > div > div:first-child h2 { font-size: 24px; font-weight: 700; }
+  dialog.filter-sheet > div > div:first-child button[aria-label="Close"] { width: 44px; height: 44px; margin-right: -10px; }
 }
 
 /* Shared control styles used by the app and landing page. */

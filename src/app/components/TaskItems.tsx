@@ -49,7 +49,7 @@ export function TaskFlags({ task }: { task: Task }) {
   );
 }
 
-export function TaskMenu({ task, size = 'sm', sheet = false, triggerClass }: { task: Task; size?: 'sm' | 'md'; sheet?: boolean; triggerClass?: string }) {
+export function TaskMenu({ task, size = 'sm', sheet = false, triggerClass, info }: { task: Task; size?: 'sm' | 'md'; sheet?: boolean; triggerClass?: string; info?: string }) {
   const today = startOfDay(Date.now()).getTime();
   return (
     <Popover
@@ -65,6 +65,7 @@ export function TaskMenu({ task, size = 'sm', sheet = false, triggerClass }: { t
     >
       {(close) => (
         <>
+          {info && <MenuLabel>{info}</MenuLabel>}
           <MenuItem icon="arrowRight" onSelect={() => { close(); openTask(task.id); }}>
             Open
           </MenuItem>

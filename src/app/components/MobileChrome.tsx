@@ -25,10 +25,11 @@ export const MOBILE_ACTION: Record<PageKey, 'fab' | 'inline' | 'none'> = {
 };
 
 /**
- * Inline pages that render their own MobileActionBar because its left side or target date depends on page state
- * (Calendar: Unscheduled count, the selected date, and no bar in Day view). The shell renders a plain one otherwise.
+ * Inline pages that render their own MobileActionBar because its left side or target depends on page state
+ * (Calendar: Unscheduled count, the selected date, and no bar in Day view; Tasks: the Completed toggle, the Kanban
+ * column, and the bulk bar while selecting). The shell renders a plain one otherwise.
  */
-export const PAGE_OWNS_ACTION_BAR: ReadonlySet<PageKey> = new Set(['calendar']);
+export const PAGE_OWNS_ACTION_BAR: ReadonlySet<PageKey> = new Set(['calendar', 'tasks']);
 
 export const PAGE_TITLE: Record<PageKey, string> = {
   home: 'Home',

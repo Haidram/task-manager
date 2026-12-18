@@ -11,9 +11,11 @@ import { activeCount, DEFAULT_FILTER, filterParams, readFilterParams, resetPopov
 import { blockers, isDone, matchesFilter, type TaskFilter } from '../lib/tasks';
 import type { Priority, Status, Task } from '../lib/types';
 import { PRIORITIES, PRIORITY_LABEL, SELF_ID, STATUSES, STATUS_LABEL } from '../lib/types';
+import { MOBILE_QUERY } from '../lib/mobile';
 import { getParam, openQuickAdd, openTask, setParams } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
 import { Button, CompleteToggle, EmptyState, IconButton, MenuItem, MenuLabel, MenuSeparator, Popover, Segmented, useMedia } from '../ui/primitives';
+import { MobileTasks } from './TasksMobile';
 
 type View = 'list' | 'kanban';
 
@@ -69,6 +71,7 @@ export function Tasks() {
   const [sort, setSortState] = useState(() => readSort(getParam('view') === 'kanban' ? 'kanban' : 'list'));
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const small = useMedia(MOBILE_QUERY);
 
   const setView = (v: View) => {
     setViewState(v);
@@ -121,6 +124,31 @@ export function Tasks() {
   const tableSort = { key: sort.key === 'manual' ? 'due' : sort.key, dir: sort.dir } as { key: TableSortKey; dir: SortDir };
   const rows = view === 'list' ? sortTable(matching, tableSort.key, tableSort.dir, { categoryName: (id) => categoriesById.value.get(id)?.name, assigneeName: assigneeLabel }) : [];
   const statusShown = (st: Status) => filter.status === 'any' || filter.status === st || (filter.status === 'open' && st !== 'done');
+  const sortAria =
+    sort.key === 'manual'
+      ? 'Sorted in manual order. Sort by due date'
+      : `Sort by ${SORT_LABEL[sort.key].toLowerCase()}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}. ${view === 'kanban' && sort.key === 'due' && sort.dir === 'desc' ? 'Switch to manual order' : 'Toggle due date order'}`;
+
+  // Phones (frames 10–12): the same view, filter and sort, laid out for one column.
+  if (small) {
+    return (
+      <MobileTasks
+        view={view}
+        setView={setView}
+        filter={filter}
+        applyFilter={(f) => {
+          setQuery(f.q);
+          setFilter(f);
+        }}
+        sort={sort}
+        sortLabel={`${SORT_LABEL[sort.key]}${sort.key === 'manual' ? '' : ` ${arrow(sort.dir)}`}`}
+        sortAria={sortAria}
+        toggleSort={toggleSort}
+        rows={rows}
+        matching={matching}
+      />
+    );
+  }
 
   return (
     <div class="pb-8">
@@ -189,11 +217,7 @@ export function Tasks() {
         <FiltersButton filter={filter} onApply={(f) => setFilter(f)} class={TOOL_BTN} />
         <Button
           class={TOOL_BTN}
-          aria-label={
-            sort.key === 'manual'
-              ? 'Sorted in manual order. Sort by due date'
-              : `Sort by ${SORT_LABEL[sort.key].toLowerCase()}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}. ${view === 'kanban' && sort.key === 'due' && sort.dir === 'desc' ? 'Switch to manual order' : 'Toggle due date order'}`
-          }
+          aria-label={sortAria}
           onClick={toggleSort}
         >
           {SORT_LABEL[sort.key]} {sort.key !== 'manual' && <span aria-hidden="true">{arrow(sort.dir)}</span>}
