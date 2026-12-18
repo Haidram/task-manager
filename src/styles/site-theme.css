@@ -39,6 +39,11 @@
   --status-in-progress-text: light-dark(#1d68c6, #6eacff);
   --status-todo-bg: light-dark(#e9f1ed, #293937);
   --status-todo-text: light-dark(#4b5f56, #a2b4af);
+  /* Insights charts (Figma 09 / Insights). */
+  --chart-created: light-dark(#2f7ad6, #9bc9ff);
+  --chart-completed: light-dark(#14975f, #64e7b5);
+  --chart-late: light-dark(#c47a12, #ffcb8c);
+  --chart-overdue: light-dark(#d4503f, #ffa499);
   --highlight: #12342b;
   --highlight-border: #26624c;
 }
@@ -82,6 +87,10 @@
   --color-status-in-progress-text: var(--status-in-progress-text);
   --color-status-todo-bg: var(--status-todo-bg);
   --color-status-todo-text: var(--status-todo-text);
+  --color-chart-created: var(--chart-created);
+  --color-chart-completed: var(--chart-completed);
+  --color-chart-late: var(--chart-late);
+  --color-chart-overdue: var(--chart-overdue);
   --radius-sm: 9px;
   --radius-md: 16px;
   --radius-lg: 20px;

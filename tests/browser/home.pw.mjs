@@ -191,10 +191,12 @@ test('home and insights show figures from the server', async ({ page }) => {
   expect((await page.request.get('/api/analytics?tz=Not/AZone')).status()).toBe(400);
 
   await page.goto('/app/insights');
-  await expect(page.getByRole('heading', { name: 'Created vs. completed' })).toBeVisible();
-  await expect(page.getByText('Deadline adherence')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Task activity' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Deadline breakdown' })).toBeVisible();
   await page.getByRole('radio', { name: '1 year' }).click();
-  await expect(page.getByRole('radio', { name: 'Monthly' })).toBeVisible();
+  await expect(page).toHaveURL(/range=365/);
+  // Long ranges default to weekly bars.
+  await expect(page.getByRole('radio', { name: 'Weekly' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
