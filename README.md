@@ -1,6 +1,52 @@
 # Task Manager
 
-A task manager built with Astro, Preact, Tailwind CSS 4 and TypeScript, deployable to Cloudflare Workers
+**A full-stack task and calendar app with Google/Microsoft sign-in, Gmail and Outlook integration, and Cloudflare D1 storage.**
+
+[![Live demo](https://img.shields.io/badge/Live-Demo-2EA44F?style=flat-square)](https://task-tracker-application.siddiquisaahab28.workers.dev/)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Astro](https://img.shields.io/badge/Astro-BC52EE?style=flat-square&logo=astro&logoColor=white)
+![Preact](https://img.shields.io/badge/Preact-673AB8?style=flat-square&logo=preact&logoColor=white)
+![Cloudflare Workers](https://img.shields.io/badge/Cloudflare_Workers-F38020?style=flat-square&logo=cloudflare&logoColor=white)
+![Cloudflare D1](https://img.shields.io/badge/Cloudflare_D1-F38020?style=flat-square&logo=cloudflare&logoColor=white)
+
+**Live demo:** [task-tracker-application.siddiquisaahab28.workers.dev](https://task-tracker-application.siddiquisaahab28.workers.dev/)
+
+## Overview
+
+A task manager built with Astro, Preact, Tailwind CSS 4 and TypeScript, deployed to Cloudflare Workers.
+
+### Technology stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | Astro, Preact, Preact Signals, Tailwind CSS 4, TypeScript |
+| Backend | Astro API routes on Cloudflare Workers |
+| Database | Cloudflare D1 (SQLite) with versioned migrations |
+| Auth & integrations | OAuth 2.0 via [arctic](https://arcticjs.dev/) (Google, Microsoft), Gmail API, Microsoft Graph |
+| Parsing | chrono-node (natural-language dates) |
+| Quality | Vitest, Playwright, Biome, GitHub Actions |
+
+### Architecture
+
+```text
+Browser (Preact app, localStorage cache)
+   │  sync edits
+   ▼
+Astro API routes on Cloudflare Workers ── src/pages/api/
+   ├─ Auth & sessions ── OAuth with Google / Microsoft
+   ├─ Mail sync ──────── Gmail API / Microsoft Graph (read-only)
+   └─ Data access ────── Cloudflare D1 (accounts, sessions, mailboxes, inbox items, tasks, settings, rate-limit counters)
+```
+
+### Engineering highlights
+
+- **Security:** mailbox access is read-only, only minimal message metadata is stored, and OAuth tokens are AES-GCM encrypted at rest
+- **Abuse protection:** rate limits on sign-in attempts, mailbox syncs and inbox updates, with counters stored in D1
+- **Offline-first:** the browser keeps a local copy so the app opens instantly and works offline, then syncs to the server
+- **Schema management:** versioned D1 migrations applied automatically on first request
+- **Privacy:** users can delete their account and all server-side data
+
+---
 
 **Current status:** anyone can sign in with Google or Microsoft (or you can limit sign-in to an allow
 list), and can connect Gmail and Outlook to bring starred/flagged email into the Inbox. Accounts, sessions, connected
