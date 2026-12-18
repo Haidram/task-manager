@@ -21,9 +21,11 @@ import { commit, liveTasks, state, truncate } from '../lib/store';
 import { isDone, isOverdue, sortTasks } from '../lib/tasks';
 import { movePatch, resizePatch, schedulePatch, taskSpan } from '../lib/time-grid';
 import type { Task } from '../lib/types';
+import { MOBILE_QUERY } from '../lib/mobile';
 import { getParam, newTask, openTask, setParams } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
 import { Button, CATEGORY_DOT, categoryColorVar, IconButton, Segmented, useMedia } from '../ui/primitives';
+import { MobileCalendar } from './CalendarMobile';
 
 type View = 'day' | 'week' | 'month';
 
@@ -83,7 +85,12 @@ function moveToDay(task: Task, day: number) {
 }
 
 
+/** Phones get the compact Day/Week/Month layout (frames 07–09); tablet and desktop keep the time grid. */
 export function Calendar() {
+  return useMedia(MOBILE_QUERY) ? <MobileCalendar /> : <DesktopCalendar />;
+}
+
+function DesktopCalendar() {
   const s = state.value;
   const initialView = (getParam('view') as View) || 'month';
   const [view, setViewState] = useState<View>(['day', 'week', 'month'].includes(initialView) ? initialView : 'month');

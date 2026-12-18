@@ -80,7 +80,8 @@ test('day agenda moves below the grid under 1100px and first under 768px', async
   const agenda = page.getByRole('region', { name: /agenda/ });
   expect((await agenda.boundingBox()).y).toBeGreaterThan((await grid.boundingBox()).y);
 
-  await page.setViewportSize({ width: 600, height: 900 });
+  // 640–767px (below 640 the phone calendar replaces the grid; see mobile-calendar.pw.mjs).
+  await page.setViewportSize({ width: 700, height: 900 });
   await expect(page.getByRole('button', { name: 'Expand' })).toBeVisible();
   const scroller = grid.locator('xpath=ancestor::div[contains(@class,"overflow-auto")][1]');
   expect((await agenda.boundingBox()).y).toBeLessThan((await scroller.boundingBox()).y);

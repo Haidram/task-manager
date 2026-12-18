@@ -8,7 +8,7 @@ import { counts as inboxCounts, loadBadge } from '../lib/inbox';
 import { MOBILE_QUERY, watchSoftKeyboard } from '../lib/mobile';
 import { CommandPalette } from './CommandPalette';
 import { NotificationsMenu, ProfileMenu } from './HeaderMenus';
-import { HomeFab, MOBILE_ACTION, MobileActionBar, MobileTabBar, PAGE_TITLE } from './MobileChrome';
+import { HomeFab, MOBILE_ACTION, MobileActionBar, MobileTabBar, PAGE_OWNS_ACTION_BAR, PAGE_TITLE } from './MobileChrome';
 import { PlanDialog, ShortcutsDialog, Toaster } from './Overlays';
 import { QuickAdd } from './QuickAdd';
 import { TaskEditor } from './TaskEditor';
@@ -150,7 +150,7 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
       {/* Phones: bottom tabs and one task-creation action per page (see MOBILE_ACTION). */}
       {small && <MobileTabBar page={page} />}
       {small && MOBILE_ACTION[page] === 'fab' && <HomeFab />}
-      {small && MOBILE_ACTION[page] === 'inline' && <MobileActionBar />}
+      {small && MOBILE_ACTION[page] === 'inline' && !PAGE_OWNS_ACTION_BAR.has(page) && <MobileActionBar />}
 
       <TaskEditor />
       <QuickAdd />

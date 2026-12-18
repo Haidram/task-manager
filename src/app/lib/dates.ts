@@ -159,3 +159,13 @@ export function formatDueShort(t: number, allDay: boolean, now = Date.now()): st
   const time = new Date(t).getMinutes() === 0 ? fmt({ hour: 'numeric' }).format(t) : formatTime(t);
   return `${day}, ${time}`;
 }
+
+/** "Thu, Dec 17" (`short`) or "Thursday, Dec 17" (`long`). */
+export const formatDayShort = (t: number, weekday: 'short' | 'long' = 'short') => fmt({ weekday, month: 'short', day: 'numeric' }).format(t);
+
+/** Compact, locale-ordered week range for phones: "Dec 14 – 20", "Nov 30 – Dec 6", "Dec 28, 2026 – Jan 3, 2027". */
+export function formatWeekRangeShort(start: number, end: number, locale?: string): string {
+  const year = new Date(start).getFullYear() !== new Date(end).getFullYear();
+  const f = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+  return f.formatRange(start, end);
+}

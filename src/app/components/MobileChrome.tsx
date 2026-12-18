@@ -24,6 +24,12 @@ export const MOBILE_ACTION: Record<PageKey, 'fab' | 'inline' | 'none'> = {
   trash: 'none',
 };
 
+/**
+ * Inline pages that render their own MobileActionBar because its left side or target date depends on page state
+ * (Calendar: Unscheduled count, the selected date, and no bar in Day view). The shell renders a plain one otherwise.
+ */
+export const PAGE_OWNS_ACTION_BAR: ReadonlySet<PageKey> = new Set(['calendar']);
+
 export const PAGE_TITLE: Record<PageKey, string> = {
   home: 'Home',
   inbox: 'Inbox',
@@ -94,7 +100,7 @@ export function MobileTabBar({ page }: { page: PageKey }) {
 
 /** The rectangular mint button shared by the calendar and task views: about 174 × 44 at 390px wide. */
 export const MOBILE_ADD_BUTTON =
-  'inline-flex h-11 min-w-[174px] items-center justify-center gap-2 rounded-[12px] bg-brand px-5 text-[15px] font-semibold text-on-inverse transition-[background-color,transform] duration-150 hover:bg-brand-hover active:scale-[0.98] active:bg-brand-hover';
+  'inline-flex h-11 min-w-[174px] shrink-0 items-center justify-center gap-2 rounded-[12px] bg-brand px-5 text-[15px] max-[359px]:min-w-0 max-[359px]:px-4 font-semibold text-on-inverse transition-[background-color,transform] duration-150 hover:bg-brand-hover active:scale-[0.98] active:bg-brand-hover';
 
 export function MobileAddTaskButton({ onClick, label = 'Add task' }: { onClick?: () => void; label?: string }) {
   return (
