@@ -1,4 +1,4 @@
-import { addDays, DAY, dateKey, endOfDay, startOfDay, startOfWeek } from './dates';
+import { addDays, DAY, dateKey, endOfDay, fromDateKey, startOfDay, startOfWeek } from './dates';
 import type { Priority, Status, Task } from './types';
 import { PRIORITY_RANK } from './types';
 
@@ -84,7 +84,7 @@ export function sortTasks(tasks: Task[], key: SortKey): Task[] {
   return arr;
 }
 
-export type DueFilter = 'any' | 'overdue' | 'today' | 'week' | 'none';
+export type DueFilter = 'any' | 'overdue' | 'today' | 'week' | 'none' | 'custom';
 
 export interface TaskFilter {
   q: string;
@@ -93,11 +93,15 @@ export interface TaskFilter {
   category: string | 'any';
   assignee: string | 'any';
   due: DueFilter;
+  /** Custom due range (local date keys, inclusive); '' leaves that end open. Only used when due is "custom". */
+  from: string;
+  to: string;
 }
 
-export const EMPTY_FILTER: TaskFilter = { q: '', status: 'open', priority: 'any', category: 'any', assignee: 'any', due: 'any' };
+export const EMPTY_FILTER: TaskFilter = { q: '', status: 'open', priority: 'any', category: 'any', assignee: 'any', due: 'any', from: '', to: '' };
 
-export function matchesFilter(t: Task, f: TaskFilter, now = Date.now()): boolean {
+/** `weekStart` decides which days "This week" covers (0 = Sunday, 1 = Monday). */
+export function matchesFilter(t: Task, f: TaskFilter, now = Date.now(), weekStart: 0 | 1 = 1): boolean {
   if (!live(t)) return false;
   if (f.status === 'open' && isDone(t)) return false;
   if (f.status !== 'any' && f.status !== 'open' && t.status !== f.status) return false;
@@ -111,8 +115,13 @@ export function matchesFilter(t: Task, f: TaskFilter, now = Date.now()): boolean
     if (f.due === 'overdue' && !isOverdue(t, now)) return false;
     if (f.due === 'today' && (t.dueAt == null || dateKey(t.dueAt) !== dateKey(now))) return false;
     if (f.due === 'week') {
-      const d = deadline(t);
-      if (d == null || d > now + 7 * DAY) return false;
+      const start = startOfWeek(now, weekStart).getTime();
+      if (t.dueAt == null || t.dueAt < start || t.dueAt >= addDays(start, 7).getTime()) return false;
+    }
+    if (f.due === 'custom') {
+      if (t.dueAt == null) return false;
+      if (f.from && t.dueAt < fromDateKey(f.from).getTime()) return false;
+      if (f.to && t.dueAt >= addDays(fromDateKey(f.to), 1).getTime()) return false;
     }
   }
   if (f.q) {

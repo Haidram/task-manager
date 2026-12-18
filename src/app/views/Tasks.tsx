@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
 import { KanbanBoard } from '../components/KanbanBoard';
 import { assigneeLabel, CategoryText, DueText, PriorityText } from '../components/TaskCells';
-import { SelectField } from '../components/TaskEditor';
+import { FilterChips, FiltersButton } from '../components/TaskFilters';
 import { TaskFlags } from '../components/TaskItems';
 import { addDays, startOfDay } from '../lib/dates';
 import type { BoardSortKey } from '../lib/kanban';
 import { bulkUpdate, categoriesById, completeTask, deleteTasks, duplicateTask, liveTasks, rescheduleTo, setStatus, state, tasksById } from '../lib/store';
 import { DEFAULT_DIR, type SortDir, sortTable, TABLE_SORT_KEYS, type TableSortKey } from '../lib/task-table';
-import { blockers, EMPTY_FILTER, isDone, matchesFilter, type TaskFilter } from '../lib/tasks';
+import { activeCount, DEFAULT_FILTER, filterParams, readFilterParams, resetPopover, withoutFilter } from '../lib/task-filters';
+import { blockers, isDone, matchesFilter, type TaskFilter } from '../lib/tasks';
 import type { Priority, Status, Task } from '../lib/types';
 import { PRIORITIES, PRIORITY_LABEL, SELF_ID, STATUSES, STATUS_LABEL } from '../lib/types';
 import { getParam, openQuickAdd, openTask, setParams } from '../lib/ui-state';
@@ -15,9 +16,6 @@ import { Icon } from '../ui/icons';
 import { Button, CompleteToggle, EmptyState, IconButton, MenuItem, MenuLabel, MenuSeparator, Popover, Segmented, useMedia } from '../ui/primitives';
 
 type View = 'list' | 'kanban';
-
-/** The Tasks page shows every status by default; "open" is still available from the status menu. */
-const DEFAULT_FILTER: TaskFilter = { ...EMPTY_FILTER, status: 'any' };
 
 const STATUS_FILTER_LABEL: Record<TaskFilter['status'], string> = {
   any: 'All statuses',
@@ -50,14 +48,7 @@ const TOOL_BTN = 'px-6 font-semibold';
 const arrow = (dir: SortDir) => (dir === 'asc' ? '↑' : '↓');
 
 function readFilter(): TaskFilter {
-  return {
-    q: getParam('q'),
-    status: (getParam('status', DEFAULT_FILTER.status) as TaskFilter['status']) || DEFAULT_FILTER.status,
-    priority: (getParam('priority', 'any') as TaskFilter['priority']) || 'any',
-    category: getParam('category', 'any') || 'any',
-    assignee: getParam('assignee', 'any') || 'any',
-    due: (getParam('due', 'any') as TaskFilter['due']) || 'any',
-  };
+  return readFilterParams((k) => (getParam(k) || null));
 }
 
 /** The list and the board share the sort. "manual" (drag order) only exists on the board; the list falls back to due date. */
@@ -70,7 +61,7 @@ function readSort(view: View): { key: BoardSortKey; dir: SortDir } {
 }
 
 
-export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
+export function Tasks() {
   const s = state.value;
   const [view, setViewState] = useState<View>(getParam('view') === 'kanban' ? 'kanban' : 'list');
   const [filter, setFilterState] = useState<TaskFilter>(readFilter);
@@ -78,8 +69,6 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
   const [sort, setSortState] = useState(() => readSort(getParam('view') === 'kanban' ? 'kanban' : 'list'));
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  // Interim home for the detailed filters until the Filters popover lands; `onOpenFilters` overrides it.
-  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const setView = (v: View) => {
     setViewState(v);
@@ -91,14 +80,7 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
   const setFilter = (patch: Partial<TaskFilter>) => {
     setFilterState((prev) => {
       const next = { ...prev, ...patch };
-      setParams({
-        q: next.q || null,
-        status: next.status === DEFAULT_FILTER.status ? null : next.status,
-        priority: next.priority === 'any' ? null : next.priority,
-        category: next.category === 'any' ? null : next.category,
-        assignee: next.assignee === 'any' ? null : next.assignee,
-        due: next.due === 'any' ? null : next.due,
-      });
+      setParams(filterParams(next));
       return next;
     });
     setSelected(new Set());
@@ -130,10 +112,11 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
   const tasks = liveTasks.value;
   const doneCount = tasks.filter(isDone).length;
   const openCount = tasks.length - doneCount;
-  const extraFilters = (['priority', 'category', 'assignee', 'due'] as const).filter((k) => filter[k] !== DEFAULT_FILTER[k]).length;
+  const extraFilters = activeCount(filter);
   const filtered = extraFilters > 0 || filter.q !== '' || filter.status !== DEFAULT_FILTER.status;
 
-  const matching = tasks.filter((t) => matchesFilter(t, filter));
+  const now = Date.now();
+  const matching = tasks.filter((t) => matchesFilter(t, filter, now, s.settings.weekStart));
   // The list never sorts by "manual" (readSort falls back), so this is always a table column.
   const tableSort = { key: sort.key === 'manual' ? 'due' : sort.key, dir: sort.dir } as { key: TableSortKey; dir: SortDir };
   const rows = view === 'list' ? sortTable(matching, tableSort.key, tableSort.dir, { categoryName: (id) => categoriesById.value.get(id)?.name, assigneeName: assigneeLabel }) : [];
@@ -203,17 +186,7 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
             ))
           }
         </Popover>
-        <Button class={TOOL_BTN} aria-expanded={onOpenFilters ? undefined : filtersOpen} onClick={onOpenFilters ?? (() => setFiltersOpen((o) => !o))}>
-          Filters
-          {extraFilters > 0 ? (
-            <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-soft px-1.5 text-xs font-semibold text-accent tabular-nums">
-              {extraFilters}
-              <span class="sr-only"> active</span>
-            </span>
-          ) : (
-            <Icon name="plus" size={14} class="text-secondary" />
-          )}
-        </Button>
+        <FiltersButton filter={filter} onApply={(f) => setFilter(f)} class={TOOL_BTN} />
         <Button
           class={TOOL_BTN}
           aria-label={
@@ -245,41 +218,7 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
         )}
       </div>
 
-      {filtersOpen && !onOpenFilters && (
-        <fieldset class="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          <legend class="sr-only">More filters</legend>
-          <FilterSelect
-            label="Priority"
-            value={filter.priority}
-            onChange={(v) => setFilter({ priority: v as TaskFilter['priority'] })}
-            options={[{ value: 'any', label: 'Any priority' }, ...PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))]}
-          />
-          <FilterSelect
-            label="Category"
-            value={filter.category}
-            onChange={(v) => setFilter({ category: v })}
-            options={[{ value: 'any', label: 'All categories' }, { value: 'none', label: 'Uncategorised' }, ...s.categories.map((c) => ({ value: c.id, label: c.name }))]}
-          />
-          <FilterSelect
-            label="Assignee"
-            value={filter.assignee}
-            onChange={(v) => setFilter({ assignee: v })}
-            options={[{ value: 'any', label: 'Anyone' }, ...s.members.map((m) => ({ value: m.id, label: m.id === SELF_ID ? 'Me' : m.name }))]}
-          />
-          <FilterSelect
-            label="Due"
-            value={filter.due}
-            onChange={(v) => setFilter({ due: v as TaskFilter['due'] })}
-            options={[
-              { value: 'any', label: 'Any date' },
-              { value: 'overdue', label: 'Overdue' },
-              { value: 'today', label: 'Due today' },
-              { value: 'week', label: 'Next 7 days' },
-              { value: 'none', label: 'No date' },
-            ]}
-          />
-        </fieldset>
-      )}
+      <FilterChips filter={filter} onRemove={(k) => setFilter(withoutFilter(filter, k))} onClear={() => setFilter(resetPopover(filter))} />
 
       {view === 'list' ? (
         <ListView
@@ -299,14 +238,6 @@ export function Tasks({ onOpenFilters }: { onOpenFilters?: () => void } = {}) {
       ) : (
         <KanbanBoard tasks={matching} sort={sort} shown={statusShown} onManualOrder={() => setSort('manual', 'asc')} />
       )}
-    </div>
-  );
-}
-
-function FilterSelect(props: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) {
-  return (
-    <div class="sm:min-w-[150px] [&_label]:sr-only">
-      <SelectField {...props} />
     </div>
   );
 }
