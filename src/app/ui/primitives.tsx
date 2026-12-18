@@ -227,6 +227,9 @@ export function ConfirmDialog({
 
 /* ---------------- Popover / menu ---------------- */
 
+/** The open top-level popover: opening another one closes it, so only one is ever open. */
+let activeTop: { id: string; close: () => void } | null = null;
+
 export function Popover({
   trigger,
   children,
@@ -235,6 +238,7 @@ export function Popover({
   label,
   kind = 'menu',
   panelClass,
+  sheet = false,
 }: {
   trigger: (props: { onClick: () => void; 'aria-expanded': boolean; 'aria-haspopup': 'menu' | 'dialog'; ref: (el: HTMLElement | null) => void }) => JSX.Element;
   children: (close: () => void) => ComponentChildren;
@@ -248,8 +252,15 @@ export function Popover({
   kind?: 'menu' | 'dialog';
   /** Replaces the panel's surface styles (position and animation are kept). */
   panelClass?: string;
+  /** On small phones (< 640px), open as a bottom sheet over a dimmed backdrop instead of an anchored panel. */
+  sheet?: boolean;
 }) {
   const dialog = kind === 'dialog';
+  const small = useMedia('(max-width: 639px)');
+  const asSheet = sheet && small;
+  const popId = useId();
+  /** The popover this one was opened from, if any: its outside-click and Escape handling defer to this one. */
+  const parentId = useRef<string | null>(null);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{
     top: number;
@@ -262,12 +273,13 @@ export function Popover({
   const panel = useRef<HTMLDivElement>(null);
   const focused = useRef(false);
 
-  // A dialog stays hidden until its height is measured, and hidden elements can't take focus: focus it once shown.
+  // The panel stays hidden until it's placed, and hidden elements can't take focus: focus it once shown.
   useEffect(() => {
-    if (!dialog || !open || !pos || pos.top < 0 || focused.current) return;
+    if (!open || !pos || pos.top < 0 || focused.current) return;
     focused.current = true;
     const el = panel.current;
-    (el?.querySelector<HTMLElement>('[data-autofocus]') ?? el?.querySelector<HTMLElement>('button,select,input,a'))?.focus();
+    if (dialog) (el?.querySelector<HTMLElement>('[data-autofocus]') ?? el?.querySelector<HTMLElement>('button,select,input,a'))?.focus();
+    else el?.querySelector<HTMLElement>('[role="menuitem"],[role="menuitemradio"],button,input,a')?.focus();
   }, [open, pos]);
 
   const close = (refocus = true) => {
@@ -280,6 +292,7 @@ export function Popover({
     if (!r) return;
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
+    if (asSheet) return setPos({ top: 0, left: 0, maxH: vh, width: vw });
     // Never wider than the viewport, and always fully on screen.
     const w = Math.min(width, vw - 16);
     let left = align === 'end' ? r.right - w : r.left;
@@ -314,13 +327,22 @@ export function Popover({
     if (!open) return;
     place();
     focused.current = false;
-    if (!dialog) panel.current?.querySelector<HTMLElement>('[role="menuitem"],[role="menuitemradio"],button,input,a')?.focus();
+    if (!parentId.current) {
+      if (activeTop && activeTop.id !== popId) activeTop.close();
+      activeTop = { id: popId, close: () => close(false) };
+    }
+    const childSelector = `[data-popover-parent="${popId}"]`;
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (!panel.current?.contains(t) && !triggerEl.current?.contains(t)) close(false);
+      if (panel.current?.contains(t) || triggerEl.current?.contains(t)) return;
+      // A menu opened from inside this panel is part of it, and toasts (Undo) act on what the panel shows.
+      if ((t as Element).closest?.(`${childSelector},[data-popover-safe]`)) return;
+      close(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // An open child menu closes first.
+        if (document.querySelector(childSelector)) return;
         if (dialog && (e.target as Element | null)?.closest?.('[data-local-escape]')) return;
         // Also cancel the default so an enclosing modal <dialog> stays open: Escape closes only the panel.
         e.preventDefault();
@@ -338,12 +360,18 @@ export function Popover({
     window.addEventListener('resize', onScroll);
     document.addEventListener('scroll', onScroll, true);
     return () => {
+      if (activeTop?.id === popId) activeTop = null;
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onScroll);
       document.removeEventListener('scroll', onScroll, true);
     };
   }, [open]);
+
+  // Switching between sheet and anchored layouts (rotating a phone, resizing) re-places an open panel.
+  useEffect(() => {
+    if (open) place();
+  }, [asSheet]);
 
   const onPanelKey = (e: KeyboardEvent) => {
     if (dialog) {
@@ -378,6 +406,7 @@ export function Popover({
           // Render at the top level (or inside the open modal dialog, which makes everything else inert),
           // so ancestors with transforms or backdrop filters can't offset the fixed-position panel.
           setHost(triggerEl.current?.closest('dialog[open]') ?? document.body);
+          parentId.current = triggerEl.current?.closest('[data-popover]')?.getAttribute('data-popover') ?? null;
           setOpen((o) => !o);
         },
         'aria-expanded': open,
@@ -389,22 +418,31 @@ export function Popover({
       {open &&
         host &&
         createPortal(
-          <div
-            ref={panel}
-            // Role, name and key handling vary with `kind`, so they're passed together.
-            {...{ role: kind, 'aria-modal': dialog ? 'true' : undefined, 'aria-label': label, onKeyDown: onPanelKey }}
-            tabIndex={-1}
-            style={{
-              top: px(pos?.top ?? -9999),
-              left: px(pos?.left ?? -9999),
-              width: px(pos?.width ?? width),
-              maxHeight: pos && !dialog ? px(pos.maxH) : undefined,
-              visibility: pos && pos.top >= 0 ? 'visible' : 'hidden',
-            }}
-            class={`fixed z-50 animate-pop-in ${panelClass ?? 'overflow-y-auto overscroll-contain rounded-md border border-divider bg-elevated p-1 shadow-float'}`}
-          >
-            {children(() => close())}
-          </div>,
+          <>
+            {asSheet && <div class="fixed inset-0 z-50 animate-fade-in bg-black/50" aria-hidden="true" />}
+            <div
+              ref={panel}
+              // Role, name and key handling vary with `kind`, so they're passed together.
+              {...{ role: kind, 'aria-modal': dialog ? 'true' : undefined, 'aria-label': label, onKeyDown: onPanelKey }}
+              data-popover={popId}
+              data-popover-parent={parentId.current ?? undefined}
+              tabIndex={-1}
+              style={
+                asSheet
+                  ? undefined
+                  : {
+                      top: px(pos?.top ?? -9999),
+                      left: px(pos?.left ?? -9999),
+                      width: px(pos?.width ?? width),
+                      maxHeight: pos && !dialog ? px(pos.maxH) : undefined,
+                      visibility: pos && pos.top >= 0 ? 'visible' : 'hidden',
+                    }
+              }
+              class={`fixed z-50 ${asSheet ? 'inset-x-0 bottom-0 max-h-[88dvh] animate-sheet-in rounded-b-none! pb-[env(safe-area-inset-bottom)]' : 'animate-pop-in'} ${panelClass ?? 'overflow-y-auto overscroll-contain rounded-md border border-divider bg-elevated p-1 shadow-float'}`}
+            >
+              {children(() => close())}
+            </div>
+          </>,
           host,
         )}
     </>
@@ -418,13 +456,20 @@ export function MenuItem({
   danger,
   checked,
   hint,
+  disabled,
+  iconSize = 15,
+  class: cls = '',
 }: {
+  iconSize?: number;
   icon?: IconName;
   children: ComponentChildren;
   onSelect: () => void;
   danger?: boolean;
   checked?: boolean;
   hint?: ComponentChildren;
+  disabled?: boolean;
+  /** Extra classes, e.g. a taller row. */
+  class?: string;
 }) {
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: role is menuitemradio whenever aria-checked is set.
@@ -433,9 +478,11 @@ export function MenuItem({
       role={checked === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={checked}
       onClick={onSelect}
-      class={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none ${danger ? 'text-danger' : 'text-ink'}`}
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
+      class={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-60 ${danger ? 'text-danger' : 'text-ink'} ${cls}`}
     >
-      {icon && <Icon name={icon} size={15} class={danger ? '' : 'text-secondary'} />}
+      {icon && <Icon name={icon} size={iconSize} class={`shrink-0 ${danger ? '' : 'text-secondary'}`} />}
       <span class="min-w-0 flex-1 truncate">{children}</span>
       {hint}
       {checked && <Icon name="check" size={14} class="text-ink" />}

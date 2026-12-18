@@ -74,6 +74,8 @@ export type SyncStatus = 'saved' | 'saving' | 'offline' | 'error';
 export const syncStatus = signal<SyncStatus>('saved');
 /** Newest server sync version this tab has seen (from loads or saves). Insights uses it to skip refetching. */
 export const latestVersion = signal(0);
+/** True while this tab is fetching other devices' changes (used for subtle loading states). */
+export const pullInFlight = signal(false);
 
 const RECORD_VERSION = 2;
 const journalKey = (userId: string) => `tm:journal:${userId}`;
@@ -265,6 +267,7 @@ async function pullNow() {
 function pull(force = false): Promise<void> {
   if (!currentUser || !navigator.onLine) return Promise.resolve();
   if (!force && Date.now() - lastPull < PULL_INTERVAL_MS) return Promise.resolve();
+  if (!pulling) pullInFlight.value = true;
   pulling ??= pullNow()
     .then(() => {
       if (syncStatus.value === 'offline') syncStatus.value = pending.size || pendingMeta ? 'saving' : 'saved';
@@ -275,6 +278,7 @@ function pull(force = false): Promise<void> {
     })
     .finally(() => {
       pulling = null;
+      pullInFlight.value = false;
     });
   return pulling;
 }
@@ -958,6 +962,41 @@ export function markAllRead() {
 export function clearNotifications() {
   commit('Cleared notifications', (d) => {
     d.notifications = [];
+  });
+}
+
+/** Mark a set of notifications (for example, one task's group) read or unread. */
+export function setNotificationsRead(ids: readonly string[], read: boolean) {
+  const set = new Set(ids);
+  const changes = state.value.notifications.some((n) => set.has(n.id) && !!n.readAt !== read);
+  if (!changes) return;
+  commit(null, (d) => {
+    const now = Date.now();
+    for (const n of d.notifications) if (set.has(n.id)) n.readAt = read ? (n.readAt ?? now) : null;
+  });
+}
+
+/**
+ * Remove notifications with an Undo toast. The global undo keeps notifications as they are now (so undoing a task
+ * edit never resurrects dismissed alerts), so this Undo restores the removed notifications itself.
+ */
+export function removeNotifications(ids: readonly string[], label: string) {
+  const set = new Set(ids);
+  const removed = state.value.notifications.filter((n) => set.has(n.id));
+  if (!removed.length) return;
+  commit(null, (d) => {
+    d.notifications = d.notifications.filter((n) => !set.has(n.id));
+  });
+  toast(label, {
+    action: {
+      label: 'Undo',
+      run: () =>
+        commit(null, (d) => {
+          const have = new Set(d.notifications.map((n) => n.id));
+          const back = removed.filter((n) => !have.has(n.id));
+          d.notifications = [...d.notifications, ...back].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
+        }),
+    },
   });
 }
 

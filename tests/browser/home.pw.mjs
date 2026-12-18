@@ -134,7 +134,7 @@ test('signing out ends the session', async ({ page }) => {
   await page.goto('/login');
   await signIn(page);
   await page.getByRole('button', { name: 'Account menu' }).click();
-  await page.getByRole('menuitem', { name: 'Log Out' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await page.waitForURL(/\/login/);
   await page.goto('/app');
   await expect(page).toHaveURL(/\/login\?next=/);

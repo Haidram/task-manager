@@ -1,26 +1,12 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
-import { timeAgo } from '../lib/dates';
-import {
-  checkReminders,
-  clearNotifications,
-  loadError,
-  markAllRead,
-  markNotificationRead,
-  signOut,
-  state,
-  toast,
-  undo,
-  unreadCount,
-  syncStatus,
-  updateSettings,
-} from '../lib/store';
-import type { AppNotification } from '../lib/types';
+import { checkReminders, loadError, state, syncStatus, toast, undo, updateSettings } from '../lib/store';
 import { editor, mobileNavOpen, openQuickAdd, openTask, paletteOpen, planOpen, quickAddOpen, shortcutsOpen } from '../lib/ui-state';
 import { Icon, type IconName } from '../ui/icons';
-import { Button, CATEGORY_DOT, IconButton, initials, Kbd, MenuItem, MenuSeparator, Popover } from '../ui/primitives';
+import { Button, CATEGORY_DOT, IconButton, Kbd } from '../ui/primitives';
 import { counts as inboxCounts, loadBadge } from '../lib/inbox';
 import { CommandPalette } from './CommandPalette';
+import { NotificationsMenu, ProfileMenu } from './HeaderMenus';
 import { PlanDialog, ShortcutsDialog, Toaster } from './Overlays';
 import { QuickAdd } from './QuickAdd';
 import { TaskEditor } from './TaskEditor';
@@ -294,8 +280,6 @@ function MobileDrawer({ page }: { page: PageKey }) {
 }
 
 function Topbar() {
-  const s = state.value;
-  const me = s.members.find((m) => m.id === 'me');
   return (
     <header class="sticky top-0 z-30 flex h-[74px] items-center gap-2 border-b border-divider bg-surface/95 px-4 backdrop-blur-md sm:gap-3 sm:px-6 lg:px-10">
       <IconButton icon="menu" label="Open navigation" class="shrink-0 lg:hidden" onClick={() => (mobileNavOpen.value = true)} />
@@ -318,46 +302,7 @@ function Topbar() {
         </Button>
         <SyncBadge />
         <NotificationsMenu />
-        <Popover
-          label="Account"
-          width={240}
-          trigger={(p) => (
-            <button
-              type="button"
-              aria-label="Account menu"
-              class="inline-flex size-[42px] items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent transition-colors hover:bg-hover"
-              {...p}
-            >
-              {initials(me?.name ?? s.profile.name)}
-            </button>
-          )}
-        >
-          {(close) => (
-            <>
-              <div class="px-2 py-2">
-                <p class="truncate text-sm font-medium">{s.profile.name}</p>
-                <p class="truncate text-xs text-secondary">{s.profile.email}</p>
-                <p class="mt-1 text-xs text-mute" aria-live="polite">
-                  {SYNC_LABEL[syncStatus.value]}
-                </p>
-              </div>
-              <MenuSeparator />
-              <MenuItem icon="user" onSelect={() => { close(); window.location.href = '/app/profile'; }}>
-                Profile
-              </MenuItem>
-              <MenuItem icon="settings" onSelect={() => { close(); window.location.href = '/app/settings'; }}>
-                Settings
-              </MenuItem>
-              <MenuItem icon="keyboard" onSelect={() => { close(); shortcutsOpen.value = true; }} hint={<Kbd>?</Kbd>}>
-                Shortcuts
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem icon="logout" onSelect={() => signOut()}>
-                Log Out
-              </MenuItem>
-            </>
-          )}
-        </Popover>
+        <ProfileMenu />
       </div>
     </header>
   );
@@ -379,92 +324,5 @@ function SyncBadge() {
       <Icon name="alert" size={13} />
       <span class="hidden sm:inline">{status === 'offline' ? 'Offline' : 'Not saved'}</span>
     </span>
-  );
-}
-
-const NOTE_ICON: Record<AppNotification['kind'], IconName> = {
-  reminder: 'clock',
-  overdue: 'alert',
-  unblocked: 'link',
-  assigned: 'user',
-  system: 'sparkles',
-};
-
-function NotificationsMenu() {
-  const notes = state.value.notifications;
-  const unread = unreadCount.value;
-  return (
-    <Popover
-      label="Notifications"
-      width={360}
-      trigger={(p) => (
-        <button type="button" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} class="relative inline-flex size-12 items-center justify-center rounded-[14px] text-secondary hover:bg-hover hover:text-ink" {...p}>
-          <Icon name="bell" size={21} />
-          {unread > 0 && (
-            <span class="absolute top-2 right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold text-white tabular-nums" aria-hidden="true">
-              {unread > 9 ? '9+' : unread}
-            </span>
-          )}
-        </button>
-      )}
-    >
-      {(close) => (
-        <div>
-          <div class="flex items-center justify-between px-2 py-1.5">
-            <p class="text-sm font-semibold">Notifications</p>
-            <div class="flex gap-1">
-              {unread > 0 && (
-                <button type="button" class="rounded-sm px-1.5 py-0.5 text-xs text-secondary hover:bg-hover hover:text-ink" onClick={() => markAllRead()}>
-                  Mark all read
-                </button>
-              )}
-              {notes.length > 0 && (
-                <button type="button" class="rounded-sm px-1.5 py-0.5 text-xs text-secondary hover:bg-hover hover:text-ink" onClick={() => clearNotifications()}>
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-          {notes.length === 0 ? (
-            <div class="px-2 py-8 text-center">
-              <p class="text-sm font-medium">You’re all caught up</p>
-              <p class="mt-1 text-xs text-secondary">Reminders and overdue alerts show up here.</p>
-            </div>
-          ) : (
-            <ul class="max-h-96 overflow-y-auto">
-              {notes.slice(0, 30).map((n) => (
-                <li key={n.id}>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="flex w-full items-start gap-2.5 rounded-sm px-2 py-2 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
-                    onClick={() => {
-                      markNotificationRead(n.id);
-                      close();
-                      if (n.taskId) openTask(n.taskId);
-                    }}
-                  >
-                    <span class={`mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full ${n.kind === 'overdue' ? 'bg-danger-soft text-danger' : 'bg-hover text-secondary'}`}>
-                      <Icon name={NOTE_ICON[n.kind]} size={13} />
-                    </span>
-                    <span class="min-w-0 flex-1">
-                      <span class={`block truncate text-sm ${n.readAt ? 'text-secondary' : 'font-medium'}`}>{n.title}</span>
-                      <span class="block text-xs text-secondary">{n.body}</span>
-                      <span class="mt-0.5 block text-[11px] text-mute">{timeAgo(n.createdAt)}</span>
-                    </span>
-                    {!n.readAt && (
-                      <>
-                        <span class="mt-2 size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-                        <span class="sr-only">Unread</span>
-                      </>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </Popover>
   );
 }
