@@ -149,7 +149,7 @@ test('kanban: status tabs with counts, one column, Move to picker, and List agre
   await page.getByRole('radio', { name: 'Kanban' }).click();
   await expect(page).toHaveURL(/view=kanban/);
   await expect(page.getByRole('radio', { name: 'To do 4' })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('radio', { name: 'Doing 0' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'In progress 0' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Done 0' })).toBeVisible();
   const cards = page.locator('[data-board-card]');
   await expect(cards).toHaveCount(4);
@@ -167,25 +167,28 @@ test('kanban: status tabs with counts, one column, Move to picker, and List agre
   await expect(picker.getByRole('menuitemradio', { name: 'To do' })).toHaveAttribute('aria-checked', 'true');
   await picker.getByRole('menuitemradio', { name: 'In progress' }).click();
   await expect(page.getByRole('radio', { name: 'To do 3' })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Doing 1' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'In progress 1' })).toBeVisible();
   await expect(cards).toHaveCount(3);
 
-  await page.getByRole('radio', { name: 'Doing 1' }).click();
+  await page.getByRole('radio', { name: 'In progress 1' }).click();
   await expect(cards).toHaveCount(1);
   await expect(page).toHaveURL(/col=in_progress/);
 
   // The move survives reload and the List shows it as open.
   await page.reload();
-  await expect(page.getByRole('radio', { name: 'Doing 1' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: 'In progress 1' })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('radio', { name: 'List' }).click();
   await expect(rows(page)).toHaveCount(4);
   await page.getByRole('radio', { name: 'Kanban' }).click();
-  await page.getByRole('radio', { name: /^Doing/ }).click();
+  await page.getByRole('radio', { name: /^In progress/ }).click();
   await expect(cards).toHaveCount(1);
 
   await page.setViewportSize(NARROW);
   await noHorizontalOverflow(page);
   await shot(page, '11-kanban-320');
+  const tabs = page.getByRole('radiogroup', { name: 'Status' });
+  await expect(tabs.locator('.segment-count')).toHaveText(['3', '1', '0']);
+  expect(await tabs.getByRole('radio').evaluateAll((buttons) => buttons.every((b) => b.scrollWidth <= b.clientWidth))).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -200,13 +203,20 @@ test('filters: staged sheet, live count, cancel, reset, no matches and shared be
     return sheet;
   };
 
+  const choose = async (label, option) => {
+    await sheet.getByLabel(label, { exact: true }).click();
+    const picker = sheet.getByRole('dialog', { name: label, exact: true });
+    if (label === 'Priority' && option === 'High') await shot(page, '12-priority');
+    await picker.getByRole('button', { name: option, exact: true }).click();
+    await expect(picker).toBeHidden();
+  };
   let sheet = await openSheet();
   for (const name of ['Status', 'Priority', 'Category', 'Assignee', 'Due date']) await expect(sheet.getByLabel(name)).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Show 4 tasks' })).toBeVisible();
   await shot(page, '12-filters');
 
   // Staged: the count follows the draft, the page doesn't change until Show.
-  await sheet.getByLabel('Priority').selectOption('high');
+  await choose('Priority', 'High');
   await expect(sheet.getByRole('button', { name: 'Show 1 task' })).toBeVisible();
   await expect(rows(page)).toHaveCount(4);
   // Escape cancels and drops the draft.
@@ -214,25 +224,25 @@ test('filters: staged sheet, live count, cancel, reset, no matches and shared be
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('button', { name: /^Filters/ })).toBeFocused();
   sheet = await openSheet();
-  await expect(sheet.getByLabel('Priority')).toHaveValue('any');
+  await expect(sheet.getByLabel('Priority')).toHaveText('Any priority');
   // Close (X) also cancels.
-  await sheet.getByLabel('Priority').selectOption('low');
+  await choose('Priority', 'Low');
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(rows(page)).toHaveCount(4);
 
   // No matches.
   sheet = await openSheet();
-  await sheet.getByLabel('Priority').selectOption('urgent');
+  await choose('Priority', 'Urgent');
   await expect(sheet.getByRole('button', { name: 'Show 0 tasks' })).toBeVisible();
   await expect(sheet).toContainText('No tasks match these filters.');
   // Reset all clears the draft.
   await sheet.getByRole('button', { name: 'Reset all' }).click();
-  await expect(sheet.getByLabel('Priority')).toHaveValue('any');
+  await expect(sheet.getByLabel('Priority')).toHaveText('Any priority');
   await expect(sheet.getByRole('button', { name: 'Show 4 tasks' })).toBeVisible();
 
   // Apply: Open + Work.
-  await sheet.getByLabel('Status').selectOption('open');
-  await sheet.getByLabel('Category').selectOption({ label: 'Work' });
+  await choose('Status', 'Open');
+  await choose('Category', 'Work');
   await sheet.getByRole('button', { name: 'Show 2 tasks' }).click();
   await expect(sheet).toBeHidden();
   await expect(rows(page)).toHaveCount(2);
@@ -263,7 +273,15 @@ test('filters: staged sheet, live count, cancel, reset, no matches and shared be
   await page.setViewportSize(NARROW);
   sheet = await openSheet();
   await noHorizontalOverflow(page);
+  await expect(sheet.getByRole('button', { name: 'Show 4 tasks' })).toBeInViewport({ ratio: 1 });
   await shot(page, '12-filters-320');
+  await sheet.getByLabel('Due date').click();
+  const due = sheet.getByRole('dialog', { name: 'Due date' });
+  await expect(due.getByRole('button', { name: 'Custom range' })).toBeVisible();
+  await page.goBack();
+  await expect(due).toBeHidden();
+  await expect(sheet).toBeVisible();
+  await choose('Assignee', 'Me');
 });
 
 test('tablet and desktop keep the table layout', async ({ page }) => {

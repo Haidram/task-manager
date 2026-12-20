@@ -1,3 +1,4 @@
+import { MobileChoice } from '../components/MobileChoice';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { MobileActionBar } from '../components/MobileChrome';
 import { assigneeLabel, CategoryText, DueText, PriorityText } from '../components/TaskCells';
@@ -21,8 +22,6 @@ import { CompleteToggle, Dialog, MenuItem, MenuLabel, MenuSeparator, Popover, Se
 
 type View = 'list' | 'kanban';
 
-/** Status names on the phone: "Doing" fits three equal tabs at 320px. */
-const STATUS_SHORT: Record<Status, string> = { todo: 'To do', in_progress: 'Doing', done: 'Done' };
 const STATUS_OPTION: Record<TaskFilter['status'], string> = { any: 'All statuses', open: 'Open', todo: 'To do', in_progress: 'In progress', done: 'Done' };
 /** The list heading names what the open part of the list holds. */
 const LIST_HEADING: Record<TaskFilter['status'], string> = { any: 'Open', open: 'Open', todo: 'To do', in_progress: 'In progress', done: 'Completed' };
@@ -458,7 +457,7 @@ function MobileBoard({ matching, sort, filter, applyFilter }: MobileTasksProps) 
       toast(`Couldn’t move “${title}”. Try again.`, { kind: 'error' });
     }
     const moved = tasksById.value.get(task.id)?.status === to;
-    setMessage(moved ? `Moved “${title}” to ${STATUS_SHORT[to]}.` : `“${title}” stayed in ${STATUS_SHORT[task.status]}.`);
+    setMessage(moved ? `Moved “${title}” to ${STATUS_OPTION[to]}.` : `“${title}” stayed in ${STATUS_OPTION[task.status]}.`);
     // The card leaves this column; keep focus in the list instead of losing it to the page.
     if (moved) requestAnimationFrame(() => listRef.current?.focus());
   };
@@ -469,12 +468,12 @@ function MobileBoard({ matching, sort, filter, applyFilter }: MobileTasksProps) 
         label="Status"
         value={col}
         onChange={setCol}
-        className="mt-4 flex h-[52px] w-full rounded-[14px] p-1"
+        className="board-status-tabs mt-4 flex h-[52px] w-full rounded-[14px] p-1"
         optionClassName="h-11 min-w-0 flex-1 justify-center rounded-[11px] px-0 text-[15px] font-semibold tabular-nums"
-        options={STATUSES.map((st) => ({ value: st, label: `${STATUS_SHORT[st]} ${count(st)}` }))}
+        options={STATUSES.map((st) => ({ value: st, label: STATUS_OPTION[st], count: count(st) }))}
       />
 
-      <ul ref={listRef} tabIndex={-1} aria-label={`${STATUS_SHORT[col]} tasks`} data-board-column={col} class="mt-4 space-y-3 focus:outline-none">
+      <ul ref={listRef} tabIndex={-1} aria-label={`${STATUS_OPTION[col]} tasks`} data-board-column={col} class="mt-4 space-y-3 focus:outline-none">
         {!shown(col) ? (
           <li class="rounded-[16px] border border-dashed border-divider px-4 py-6 text-center text-[15px] text-secondary">
             Hidden by the status filter.
@@ -614,31 +613,31 @@ function FilterForm({ initial, onApply }: { initial: TaskFilter; onApply: (f: Ta
         </p>
       )}
       <div class="space-y-3.5">
-        <SheetSelect
+        <MobileChoice stacked
           label="Status"
           value={draft.status}
           onChange={(v) => set({ status: v as TaskFilter['status'] })}
           options={(['any', 'open', ...STATUSES] as TaskFilter['status'][]).map((v) => ({ value: v, label: STATUS_OPTION[v] }))}
         />
-        <SheetSelect
+        <MobileChoice stacked
           label="Priority"
           value={draft.priority}
           onChange={(v) => set({ priority: v as TaskFilter['priority'] })}
           options={[{ value: 'any', label: 'Any priority' }, ...PRIORITIES.map((pr: Priority) => ({ value: pr, label: PRIORITY_LABEL[pr] }))]}
         />
-        <SheetSelect
+        <MobileChoice stacked
           label="Category"
           value={draft.category}
           onChange={(v) => set({ category: v })}
           options={[{ value: 'any', label: 'All categories' }, ...s.categories.map((c) => ({ value: c.id, label: c.name })), { value: 'none', label: 'Uncategorised' }]}
         />
-        <SheetSelect
+        <MobileChoice stacked
           label="Assignee"
           value={draft.assignee}
           onChange={(v) => set({ assignee: v })}
           options={[{ value: 'any', label: 'Anyone' }, { value: SELF_ID, label: 'Me' }, ...s.members.filter((m) => m.id !== SELF_ID).map((m) => ({ value: m.id, label: m.name }))]}
         />
-        <SheetSelect
+        <MobileChoice stacked
           label="Due date"
           value={draft.due}
           onChange={(v) => set(v === 'custom' ? { due: v } : { due: v as DueFilter, from: '', to: '' })}
@@ -659,32 +658,6 @@ function FilterForm({ initial, onApply }: { initial: TaskFilter; onApply: (f: Ta
         Show {count} {count === 1 ? 'task' : 'tasks'}
       </button>
     </form>
-  );
-}
-
-function SheetSelect({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) {
-  const id = useId();
-  return (
-    <div>
-      <label for={id} class="mb-2 block text-[15px] text-secondary">
-        {label}
-      </label>
-      <div class="relative">
-        <select
-          id={id}
-          value={value}
-          onChange={(e) => onChange(e.currentTarget.value)}
-          class="h-12 w-full cursor-pointer appearance-none truncate rounded-[12px] border border-divider bg-surface px-10 text-center text-[16px] font-semibold text-ink [text-align-last:center] focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <Icon name="chevronDown" size={16} class="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-secondary" />
-      </div>
-    </div>
   );
 }
 

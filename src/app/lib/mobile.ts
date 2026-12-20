@@ -68,7 +68,7 @@ if (typeof window !== 'undefined') {
  * While `active`, a phone sheet owns one history entry: the Back button closes the sheet instead of leaving the page,
  * and the page underneath keeps its state. Closing the sheet another way removes that entry again.
  */
-export function useBackDismiss(active: boolean, onDismiss: () => void) {
+export function useBackDismiss(active: boolean, onDismiss: () => void, remainsOpen?: () => boolean) {
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
   useEffect(() => {
@@ -76,12 +76,18 @@ export function useBackDismiss(active: boolean, onDismiss: () => void) {
     openSheets.value++;
     let entry = true;
     history.pushState({ ...(history.state ?? {}), tmSheet: true }, '');
-    liveEntries++;
+    const depth = ++liveEntries;
     const onPop = () => {
-      if (ownPop || !entry) return;
+      if (ownPop || !entry || depth < liveEntries) return;
       entry = false;
       liveEntries--;
       dismiss.current();
+      // A multi-step form may consume Back without closing the sheet.
+      if (remainsOpen?.()) {
+        history.pushState({ ...(history.state ?? {}), tmSheet: true }, '');
+        entry = true;
+        liveEntries++;
+      }
     };
     // A bfcache restore must never bring a sheet back open over the page.
     const onHide = () => dismiss.current();
@@ -98,7 +104,7 @@ export function useBackDismiss(active: boolean, onDismiss: () => void) {
         history.back();
       }
     };
-  }, [active]);
+  }, [active, remainsOpen]);
 }
 
 /**

@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Task } from './types';
 
-export type QuickReturn = { seed: string; draft: Partial<Task> };
+export type QuickReturn = { newCategoryName?: string; seed: string; draft: Partial<Task> };
 export type EditorState = { mode: 'edit'; id: string } | { mode: 'new'; draft: Partial<Task>; inboxId?: string; quickReturn?: QuickReturn } | null;
 
 export const editor = signal<EditorState>(null);

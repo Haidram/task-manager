@@ -1,9 +1,10 @@
+import { PlanTimingDialog, type PlanTiming } from './PlanTimingDialog';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { dateKey, formatDate, formatDateLong, formatTime, formatTimeShort, formatWeekday, relativeDay } from '../lib/dates';
+import { MINUTE, dateKey, formatDateTime, formatDate, formatDateLong, formatTime, formatTimeShort, formatWeekday, relativeDay } from '../lib/dates';
 import { suggestDayPlan, overlapsDayPlan, withDayPlanTime, type DayPlan, type DayPlanBlock, type DayPlanEvent } from '../lib/day-plan';
 import { MOBILE_QUERY, useBackDismiss, useSwipeToDismiss } from '../lib/mobile';
 import { commit, state } from '../lib/store';
-import { todayOverview } from '../lib/tasks';
+import { isDone, live, todayOverview } from '../lib/tasks';
 import { openTask, planOpen } from '../lib/ui-state';
 import { Button, categoryColorVar, Dialog, IconButton, useMedia } from '../ui/primitives';
 
@@ -30,6 +31,8 @@ function PlanInner() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [editedTimes, setEditedTimes] = useState<Record<string, number | null>>({});
+  const [timings, setTimings] = useState<Record<string, PlanTiming>>({});
+  const [selected, setSelected] = useState<DayPlanBlock | null>(null);
   const [applying, setApplying] = useState(false);
   const applied = useRef(false);
   const small = useMedia(MOBILE_QUERY);
@@ -37,11 +40,11 @@ function PlanInner() {
   useEffect(() => {
     setLoading(true);
     const timer = setTimeout(() => {
-      setPlan(suggestDayPlan(tasks, events, now, {}, revision % 2 === 1));
+      setPlan(suggestDayPlan(tasks, events, now, { preservePlannedTimes: small && revision === 0 }, revision % 2 === 1));
       setLoading(false);
     }, 140);
     return () => clearTimeout(timer);
-  }, [taskKey, eventKey, now, revision]);
+  }, [taskKey, eventKey, now, revision, small]);
 
   const close = () => { planOpen.value = false; };
   // On phones it's a sheet: Back closes it without applying anything.
@@ -50,31 +53,60 @@ function PlanInner() {
   const content = useRef<HTMLDivElement>(null);
   useSwipeToDismiss(content, small, close);
   const rawTaskBlocks = plan ? [...plan.blocks.filter((block) => block.kind === 'task'), ...plan.unscheduled] : [];
-  const taskBlocks = rawTaskBlocks.map((block) => (block.id in editedTimes ? withDayPlanTime(block, editedTimes[block.id] ?? null) : block));
+  // Undated tasks are available for manual scheduling, never auto-filled by the planner.
+  const undated: DayPlanBlock[] = (small && editing) || Object.keys(timings).length > 0
+    ? s.tasks.filter((task) => live(task) && !isDone(task) && task.type !== 'perpetual'
+      && task.plannedFor == null && task.startAt == null && task.dueAt == null
+      && ((small && editing) || timings[`task:${task.id}`]))
+      .map((task) => ({
+        id: `task:${task.id}`, taskId: task.id, kind: 'task', categoryId: task.categoryId,
+        title: task.title, durationMin: task.estimateMin ?? 30, startAt: null, endAt: null,
+      }))
+    : [];
+  const taskBlocks = [...rawTaskBlocks, ...undated].map((block): DayPlanBlock => {
+    const timing = timings[block.id];
+    if (!timing) return block.id in editedTimes ? withDayPlanTime(block, editedTimes[block.id] ?? null) : block;
+    const { startAt, dueAt } = timing;
+    return {
+      ...block, startAt, dueAt, allDay: false, mightBeLate: false,
+      endAt: startAt == null ? null : dueAt,
+      durationMin: startAt == null ? block.durationMin : Math.round((dueAt - startAt) / MINUTE),
+    };
+  });
+  const deadlineOnly = (block: DayPlanBlock) => timings[block.id]?.startAt === null;
   const fixedBlocks = plan?.blocks.filter((block) => block.kind === 'event') ?? [];
-  const scheduled = [...fixedBlocks, ...taskBlocks.filter((block) => block.startAt != null)].sort((a, b) => (a.startAt ?? 0) - (b.startAt ?? 0));
-  const unscheduled = taskBlocks.filter((block) => block.startAt == null);
-  const totalMinutes = plan ? rawTaskBlocks.reduce((sum, block) => sum + block.durationMin, 0) : tasks.reduce((sum, task) => sum + (task.estimateMin ?? 30), 0);
+  const scheduled = [...fixedBlocks, ...taskBlocks.filter((block) => block.startAt != null || deadlineOnly(block))].sort((a, b) => (a.startAt ?? a.dueAt ?? 0) - (b.startAt ?? b.dueAt ?? 0));
+  const unscheduled = taskBlocks.filter((block) => block.startAt == null && !deadlineOnly(block));
+  const included = taskBlocks.filter((block) => block.startAt != null || deadlineOnly(block));
+  const counted = new Set(rawTaskBlocks.map((block) => block.id));
+  const summaryBlocks = taskBlocks.filter((block) => counted.has(block.id) || timings[block.id]);
+  const totalMinutes = plan ? summaryBlocks.reduce((sum, block) => sum + block.durationMin, 0) : tasks.reduce((sum, task) => sum + (task.estimateMin ?? 30), 0);
   // Items that overlap another (for example two calendar events at the same time). Events are locked and never moved.
   const conflicts = new Set(scheduled.filter((block) => scheduled.some((other) => other.id !== block.id && block.startAt != null && overlapsDayPlan(block.startAt, block.durationMin, other))).map((block) => block.id));
   const lateCount = taskBlocks.filter((block) => block.mightBeLate).length;
+  const taskCount = plan ? summaryBlocks.length : tasks.length;
   const summary = small
-    ? `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} · ${durationText(totalMinutes)} · ${formatWeekday(now, 'long')}, ${formatDate(now)}`
+    ? `${taskCount} ${taskCount === 1 ? 'task' : 'tasks'} · ${durationText(totalMinutes)} · ${formatWeekday(now, 'long')}, ${formatDate(now)}`
     : `${formatDateLong(now)} · ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} · ${durationText(totalMinutes)}`;
 
+  const planned = new Map(included.flatMap((block) =>
+    block.taskId ? [[block.taskId, block] as const] : []));
   const applyPlan = () => {
-    // One submission only, however fast the button is tapped.
-    if (applied.current) return;
-    const plannedTimes = new Map(taskBlocks.filter((block) => block.startAt != null && block.taskId).map((block) => [block.taskId as string, block.startAt as number]));
-    if (plannedTimes.size === 0) return;
+    if (applied.current || loading || planned.size === 0) return;
     applied.current = true;
     setApplying(true);
     commit('Plan applied', (draft) => {
       for (const task of draft.tasks) {
-        const startAt = plannedTimes.get(task.id);
-        if (startAt == null) continue;
-        task.startAt = startAt;
-        task.plannedFor = today;
+        const block = planned.get(task.id);
+        if (!block || !live(task) || isDone(task)) continue;
+        const timing = timings[block.id];
+        task.startAt = block.startAt;
+        task.plannedFor = block.startAt == null ? null : dateKey(block.startAt);
+        if (timing) {
+          task.dueAt = timing.dueAt;
+          task.allDay = false;
+          if (timing.startAt != null) task.estimateMin = block.durationMin;
+        }
         task.updatedAt = Date.now();
       }
     });
@@ -93,6 +125,7 @@ function PlanInner() {
   const setTime = (id: string, value: string) => setEditedTimes((current) => ({ ...current, [id]: value === '' ? null : Number(value) }));
 
   return (
+    <>
     <Dialog
       open
       onClose={close}
@@ -105,8 +138,8 @@ function PlanInner() {
         <div class="grid w-full grid-cols-2 gap-3 sm:flex sm:items-center sm:justify-between">
           <Button onClick={close} class="h-10 px-4 max-sm:h-11 max-sm:rounded-[12px] max-sm:border-transparent max-sm:bg-surface max-sm:text-[15px] max-sm:font-semibold">Cancel</Button>
           <div class="contents sm:flex sm:items-center sm:gap-2">
-            <Button onClick={() => { setEditedTimes({}); setRevision((value) => value + 1); }} disabled={applying} class="h-10 px-4 max-sm:h-11 max-sm:rounded-[12px] max-sm:border-transparent max-sm:bg-accent-soft max-sm:text-[15px] max-sm:font-semibold max-sm:text-accent">Regenerate</Button>
-            <Button variant="primary" onClick={applyPlan} disabled={applying || loading || !taskBlocks.some((block) => block.startAt != null && block.taskId)} aria-busy={applying || undefined} class="h-10 px-4 max-sm:col-span-2 max-sm:h-12 max-sm:rounded-[12px] max-sm:text-[16px] max-sm:font-semibold">{applying ? 'Applying…' : 'Apply plan'}</Button>
+            <Button onClick={() => { setTimings({}); setEditedTimes({}); setRevision((value) => value + 1); }} disabled={applying} class="h-10 px-4 max-sm:h-11 max-sm:rounded-[12px] max-sm:border-transparent max-sm:bg-accent-soft max-sm:text-[15px] max-sm:font-semibold max-sm:text-accent">Regenerate</Button>
+            <Button variant="primary" onClick={applyPlan} disabled={applying || loading || planned.size === 0} aria-busy={applying || undefined} class="h-10 px-4 max-sm:col-span-2 max-sm:h-12 max-sm:rounded-[12px] max-sm:text-[16px] max-sm:font-semibold">{applying ? 'Applying…' : 'Apply plan'}</Button>
           </div>
         </div>
       }
@@ -133,7 +166,7 @@ function PlanInner() {
             <div class="space-y-3" role="status" aria-label="Computing suggested plan" aria-busy="true">
               {[0, 1, 2].map((row) => <div key={row} class="h-[68px] animate-shimmer rounded-md border border-divider bg-elevated" />)}
             </div>
-          ) : tasks.length === 0 ? (
+          ) : tasks.length + undated.length === 0 ? (
             <div class="flex min-h-40 items-center justify-center text-center text-sm font-medium text-secondary">You're all set for today.</div>
           ) : (
             <>
@@ -146,9 +179,10 @@ function PlanInner() {
                     conflict={conflicts.has(block.id)}
                     small={small}
                     categoryColor={planCategoryColor(block.categoryId)}
-                    timeOptions={block.kind === 'task' ? availableStartTimes(block) : []}
+                    onEdit={small && editing && block.kind === 'task' ? () => setSelected(block) : undefined}
+                    timeOptions={!small && editing && block.kind === 'task' ? availableStartTimes(block) : []}
                     onTimeChange={setTime}
-                    onOpen={block.taskId ? () => { close(); openTask(block.taskId as string); } : undefined}
+                    onOpen={small && editing ? undefined : block.taskId ? () => { close(); openTask(block.taskId as string); } : undefined}
                   />
                 ))}
               </ul>
@@ -158,9 +192,11 @@ function PlanInner() {
                   <ul class="mt-2 space-y-2">
                     {unscheduled.map((block) => (
                       <li key={block.id} class="flex items-center gap-3">
-                        <span class="min-w-0 flex-1 truncate text-sm font-semibold">{block.title}</span>
+                        <span class="min-w-0 flex-1 truncate text-sm font-semibold max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]">{block.title}</span>
                         <span class="text-xs text-secondary">{durationText(block.durationMin)}</span>
-                        {editing && <PlanTimePicker block={block} options={availableStartTimes(block)} onTimeChange={setTime} />}
+                        {editing && (small
+                          ? <Button aria-label={`Set time for ${block.title}`} onClick={() => setSelected(block)} class="min-h-11">Set time</Button>
+                          : <PlanTimePicker block={block} options={availableStartTimes(block)} onTimeChange={setTime} />)}
                       </li>
                     ))}
                   </ul>
@@ -177,22 +213,35 @@ function PlanInner() {
         <p class="mt-4 text-[13px] text-secondary max-sm:text-[15px]">{small ? 'Review the times before applying your plan.' : 'Your calendar stays unchanged until you apply the plan.'}</p>
       </div>
     </Dialog>
+    {small && selected && <PlanTimingDialog block={selected} close={() => setSelected(null)} stage={(value) => {
+      const next = { ...timings };
+      if (value) next[selected.id] = value;
+      else {
+        delete next[selected.id];
+        setEditedTimes((current) => ({ ...current, [selected.id]: null }));
+      }
+      setTimings(next);
+      setSelected(null);
+    }} />}
+    </>
   );
 }
 
-function PlanBlockRow({ block, editing, conflict = false, small = false, categoryColor, timeOptions, onTimeChange, onOpen }: { block: DayPlanBlock; editing: boolean; conflict?: boolean; small?: boolean; categoryColor: string; timeOptions: number[]; onTimeChange: (id: string, value: string) => void; onOpen?: () => void }) {
-  const dueText = block.dueAt == null ? '' : block.allDay ? relativeDay(block.dueAt) : small ? formatTimeShort(block.dueAt) : formatTime(block.dueAt);
+function PlanBlockRow({ block, editing, conflict = false, small = false, categoryColor, timeOptions, onTimeChange, onEdit, onOpen }: { onEdit?: () => void; block: DayPlanBlock; editing: boolean; conflict?: boolean; small?: boolean; categoryColor: string; timeOptions: number[]; onTimeChange: (id: string, value: string) => void; onOpen?: () => void }) {
+  const dueText = block.dueAt == null ? '' : block.allDay ? relativeDay(block.dueAt) : small && dateKey(block.dueAt) !== dateKey(Date.now()) ? formatDateTime(block.dueAt) : small ? formatTimeShort(block.dueAt) : formatTime(block.dueAt);
   const taskBlock = block.kind === 'task';
-  const [clock, meridiem] = splitTime(block.startAt);
+  const [clock, meridiem] = splitTime(block.startAt ?? block.dueAt ?? null);
   return (
     <li class={`relative flex min-h-[68px] items-center gap-3 overflow-hidden rounded-md border px-3 py-2.5 max-sm:min-h-[80px] max-sm:items-start max-sm:gap-4 max-sm:px-4 max-sm:py-3.5 ${taskBlock ? 'border-[var(--highlight-border)] bg-[var(--highlight)]' : 'border-divider bg-surface'}`}>
       <span class="absolute inset-y-3 left-0 w-[3px] rounded-r-full" style={{ backgroundColor: categoryColor }} />
       <div class="w-[90px] shrink-0 pl-1 max-sm:w-[64px] max-sm:pl-0">
-        {editing && taskBlock ? (
+        {onEdit ? (
+          <Button onClick={onEdit} aria-label={`Edit times for ${block.title}`} class="min-h-11 w-full">Edit</Button>
+        ) : editing && taskBlock ? (
           <PlanTimePicker block={block} options={timeOptions} onTimeChange={onTimeChange} />
         ) : (
           <span class={`text-sm font-semibold tabular-nums ${taskBlock ? 'text-accent' : 'text-secondary'} max-sm:block max-sm:text-[16px] ${taskBlock ? '' : 'max-sm:text-ink/90'}`}>
-            {block.startAt == null ? 'Unscheduled' : (
+            {block.startAt == null && block.dueAt == null ? 'Unscheduled' : (
               <>
                 {clock}
                 {meridiem && <span class="max-sm:block max-sm:text-[13px] max-sm:font-medium max-sm:text-secondary"> {meridiem}</span>}
@@ -204,7 +253,7 @@ function PlanBlockRow({ block, editing, conflict = false, small = false, categor
       <div class="min-w-0 flex-1">
         {onOpen ? <button type="button" onClick={onOpen} class="block max-w-full truncate text-left text-[15px] font-semibold hover:text-accent max-sm:text-[16px] max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]">{block.title}</button> : <p class="truncate text-[15px] font-semibold max-sm:text-[16px] max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]">{block.title}</p>}
         <p class="mt-0.5 truncate text-[13px] text-secondary max-sm:mt-1 max-sm:text-[14px] max-sm:whitespace-normal">
-          {block.kind === 'event' ? (small ? `${durationText(block.durationMin)} · Calendar event` : `Calendar event · ${durationText(block.durationMin)}`) : `${durationText(block.durationMin)}${dueText ? ` · Due ${dueText}` : ''}`}
+          {block.kind === 'event' ? (small ? `${durationText(block.durationMin)} · Calendar event` : `Calendar event · ${durationText(block.durationMin)}`) : block.startAt == null ? `Deadline · ${dueText}` : `${durationText(block.durationMin)}${small && (editing || dateKey(block.startAt) !== dateKey(Date.now())) ? ` · Starts ${formatDateTime(block.startAt)}` : ''}${dueText ? ` · Due ${dueText}` : ''}`}
           {block.mightBeLate && <span class="ml-2 font-medium text-[var(--priority-high)]">Might be late</span>}
           {conflict && <span class="ml-2 font-medium text-warning">Overlaps</span>}
         </p>

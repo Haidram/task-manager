@@ -1,6 +1,9 @@
+import { MobileActivity, MobileOverview, MobileWorkload, Disclosure } from './InsightsMobile';
+import { MOBILE_QUERY } from '../lib/mobile';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useState } from 'preact/hooks';
 import { ReschedulePicker } from '../components/ReschedulePicker';
+import { MobileChoice } from '../components/MobileChoice';
 import { type Analytics, type AnalyticsRequest, useAnalytics } from '../lib/analytics';
 import { addDays, dateKey, formatDate, formatDueShort, formatWeekday, fromDateKey, startOfDay, startOfWeek } from '../lib/dates';
 import { activitySeries, type ActivityBar, formatRange, formatSpan, type Grain, labelEvery, RANGES, type RangeDays, yTicks } from '../lib/insights';
@@ -115,6 +118,7 @@ const LINK = 'inline-flex items-center gap-1 rounded-sm text-sm font-semibold te
 /* ---------------- Page ---------------- */
 
 export function Insights() {
+  const mobile = useMedia(MOBILE_QUERY);
   const [view, setView] = useState<View>(readView);
   const [grain, setGrain] = useState<Grain | null>(null);
   const now = Date.now();
@@ -137,25 +141,55 @@ export function Insights() {
 
   return (
     <div>
-      <div class="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-        <div class="flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-1">
-          <h1 class="text-[31px] leading-tight font-bold tracking-[-0.03em] max-sm:sr-only">Insights</h1>
-          <p class="text-[13px] text-secondary tabular-nums">
-            <span class="sr-only">Showing </span>
-            {formatRange(bounds.start, bounds.end)}
-            {loading && data && <span class="ml-2 text-mute">Updating…</span>}
-          </p>
+      {mobile ? (
+        <div class="insight-controls">
+          <h1 class="sr-only">Insights</h1>
+          <Popover sheet label="Time range" kind="dialog" width={340}
+            panelClass="insight-range rounded-md border border-divider bg-elevated p-4 shadow-float"
+            trigger={(props) => (
+              <button type="button" {...props}>
+                {formatRange(bounds.start, bounds.end)} <Icon name="chevronDown" size={15} />
+              </button>
+            )}>
+            {(close) => (
+              <>
+                <div class="mb-4 grid grid-cols-2 gap-2">
+                  {RANGES.map(({ days, label }) => (
+                    <Button key={days} data-autofocus={days === 7 || undefined} aria-pressed={view.range === String(days)} onClick={() => {
+                      update({ range: String(days) as RangeKey, from: '', to: '' });
+                      close();
+                    }}>{label}</Button>
+                  ))}
+                </div>
+                <CustomRangeForm initialFrom={dateKey(bounds.start)} initialTo={dateKey(bounds.end)}
+                  min={dateKey(addDays(now, -MAX_BACK_DAYS))} max={dateKey(now)} onCancel={close}
+                  onApply={(from, to) => { update({ range: 'custom', from, to }); close(); }} />
+              </>
+            )}
+          </Popover>
+          <FiltersButton filter={view.filter} onChange={(filter) => update({ filter })} mobile />
         </div>
-        <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <FiltersButton filter={view.filter} onChange={(filter) => update({ filter })} />
-          <RangePicker view={view} now={now} onPreset={(r) => update({ range: r, from: '', to: '' })} onCustom={(from, to) => update({ range: 'custom', from, to })} />
+      ) : (
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+          <div class="flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-1">
+            <h1 class="text-[31px] leading-tight font-bold tracking-[-0.03em] max-sm:sr-only">Insights</h1>
+            <p class="text-[13px] text-secondary tabular-nums">
+              <span class="sr-only">Showing </span>
+              {formatRange(bounds.start, bounds.end)}
+              {loading && data && <span class="ml-2 text-mute">Updating…</span>}
+            </p>
+          </div>
+          <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <FiltersButton filter={view.filter} onChange={(filter) => update({ filter })} />
+            <RangePicker view={view} now={now} onPreset={(r) => update({ range: r, from: '', to: '' })} onCustom={(from, to) => update({ range: 'custom', from, to })} />
+          </div>
         </div>
-      </div>
-
+      )}
+      {mobile && loading && data && <p role="status">Updating…</p>}
       {(filtered || custom) && <ActiveFilters view={view} onChange={update} onReset={reset} />}
 
       {!hasTasks ? (
-        <Onboarding />
+        <Onboarding mobile={mobile} />
       ) : error && !data ? (
         <section role="alert" class={`${CARD} flex flex-wrap items-center gap-4 px-5 py-4`}>
           <Icon name="alert" size={20} class="text-danger" />
@@ -181,6 +215,7 @@ export function Insights() {
             </p>
           )}
           <Dashboard
+            mobile={mobile}
             data={data}
             now={now}
             filter={view.filter}
@@ -295,11 +330,14 @@ function CustomRangeForm({ initialFrom, initialTo, min, max, onApply, onCancel }
   );
 }
 
-function FiltersButton({ filter, onChange }: { filter: InsightFilter; onChange: (f: InsightFilter) => void }) {
+function FiltersButton({ filter, onChange, mobile }: { mobile?: boolean; filter: InsightFilter; onChange: (f: InsightFilter) => void }) {
   const n = filterCount(filter);
   const s = state.value;
   const id = useId();
-  const select = (key: keyof InsightFilter, label: string, options: { value: string; label: string }[]) => (
+  const select = (key: keyof InsightFilter, label: string, options: { value: string; label: string }[]) => mobile ? (
+    <MobileChoice stacked label={label} value={filter[key]} options={options}
+      onChange={(value) => onChange({ ...filter, [key]: value })} />
+  ) : (
     <label class="block text-xs font-medium text-secondary" for={`${id}-${key}`}>
       {label}
       <select id={`${id}-${key}`} class="field mt-1 text-sm" value={filter[key]} onChange={(e) => onChange({ ...filter, [key]: e.currentTarget.value })}>
@@ -314,28 +352,29 @@ function FiltersButton({ filter, onChange }: { filter: InsightFilter; onChange: 
   return (
     <Popover
       label="Insights filters"
+      sheet
       kind="dialog"
       width={300}
-      panelClass="rounded-md border border-divider bg-elevated p-4 shadow-float"
+      panelClass={mobile ? 'entry-picker' : 'rounded-md border border-divider bg-elevated p-4 shadow-float'}
       trigger={(p) => (
         <button type="button" class={buttonClass('secondary', 'md', `h-[44px] font-semibold ${n ? 'border-accent/50! text-accent!' : ''}`)} {...p}>
-          <Icon name="filter" size={16} />
-          Filters
+          {!mobile && <Icon name="filter" size={16} />}
+          Filters{mobile && !n && " +"}
           {n > 0 && <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-soft px-1.5 text-xs tabular-nums">{n}</span>}
         </button>
       )}
     >
       {(close) => (
         <div class="space-y-3">
-          <p class="text-sm font-semibold">Filter insights</p>
+          {mobile ? <header><h3>Filter insights</h3></header> : <p class="text-sm font-semibold">Filter insights</p>}
           {select('category', 'Category', [{ value: 'any', label: 'All categories' }, ...s.categories.map((c) => ({ value: c.id, label: c.name })), { value: 'none', label: 'Uncategorised' }])}
           {select('priority', 'Priority', [{ value: 'any', label: 'All priorities' }, ...PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))])}
           {select('assignee', 'Assignee', [{ value: 'any', label: 'Anyone' }, ...s.members.map((m) => ({ value: m.id, label: m.id === 'me' ? `${m.name} (you)` : m.name }))])}
-          <div class="flex justify-between gap-2 pt-1">
+          <div class={mobile ? 'entry-date-actions' : 'flex justify-between gap-2 pt-1'}>
             <Button size="sm" variant="ghost" disabled={!n} onClick={() => onChange(NO_FILTER)}>
               Reset
             </Button>
-            <Button size="sm" onClick={close}>
+            <Button size="sm" variant={mobile ? 'primary' : 'secondary'} onClick={close}>
               Done
             </Button>
           </div>
@@ -380,7 +419,7 @@ function ActiveFilters({ view, onChange, onReset }: { view: View; onChange: (p: 
 
 /* ---------------- States ---------------- */
 
-function Onboarding() {
+function Onboarding({ mobile }: { mobile: boolean }) {
   const steps: { icon: IconName; title: string; body: string }[] = [
     { icon: 'plus', title: 'Add tasks', body: 'Capture what’s on your plate. Created and completed tasks chart here.' },
     { icon: 'calendar', title: 'Give them due dates', body: 'Deadlines unlock on-time rates and your upcoming workload.' },
@@ -395,9 +434,9 @@ function Onboarding() {
           </h2>
           <p class="mt-1 text-sm text-secondary">Nothing to measure yet. Here’s how this page fills in.</p>
         </div>
-        <Button variant="primary" icon="plus" onClick={() => openQuickAdd()}>
+        {!mobile && <Button variant="primary" icon="plus" onClick={() => openQuickAdd()}>
           Add Task
-        </Button>
+        </Button>}
       </div>
       <ol class="mt-5 grid gap-3 sm:grid-cols-3">
         {steps.map((s, i) => (
@@ -461,6 +500,7 @@ function LoadingSkeleton() {
 /* ---------------- Dashboard ---------------- */
 
 function Dashboard({
+  mobile,
   data,
   now,
   filter,
@@ -470,6 +510,7 @@ function Dashboard({
   onReset,
   onExplore,
 }: {
+  mobile: boolean;
   data: Analytics;
   now: number;
   filter: InsightFilter;
@@ -536,6 +577,63 @@ function Dashboard({
     requestAnimationFrame(() => document.getElementById('deadline-breakdown')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   };
 
+  const breakdowns = (
+    <>
+      <BarList
+        title="Completed by category"
+        color="bg-chart-completed"
+        rows={data.byCategory
+          .filter((r) => r.completed > 0)
+          .map((r) => ({ key: r.key ?? 'none', label: r.key == null ? 'Uncategorised' : (categoriesById.value.get(r.key)?.name ?? 'Deleted category'), n: r.completed, previous: r.previous }))}
+      />
+      <BarList
+        title="Completed by priority"
+        color="bg-chart-created"
+        rows={[...data.byPriority]
+          .filter((r) => r.completed > 0)
+          .sort((a, b) => PRIORITIES.indexOf(a.key as Priority) - PRIORITIES.indexOf(b.key as Priority))
+          .map((r) => ({ key: r.key ?? '', label: PRIORITY_LABEL[r.key as Priority] ?? String(r.key), n: r.completed, previous: r.previous }))}
+      />
+    </>
+  );
+  const deadlines = has.deadlines && <DeadlineBreakdown groups={dl} custom={custom} days={data.days} inspect={inspect} setInspect={setInspect} />;
+  const changes = has.schedule && <ScheduleChanges data={data} rows={rescheduled} mobile={mobile} />;
+  const recurring = data.recurring.length > 0 && <Recurring data={data} />;
+
+  if (mobile) {
+    const inspectOverdue = () => {
+      setInspect('overdue');
+      const panel = document.querySelector<HTMLDetailsElement>('#mobile-deadlines');
+      if (panel) {
+        panel.open = true;
+        panel.querySelector('summary')?.focus();
+        panel.scrollIntoView({ block: 'start' });
+      }
+    };
+    return (
+      <div class="phone-insights">
+        <MobileOverview data={data} deadlines={dl} previous={dlPrev} overdue={overdue.length}
+          overdueHref={overdueHref} planHref={planHref} completedHref={tasksHref(filter, { status: 'done' })}
+          inspectOverdue={inspectOverdue} />
+        <MobileActivity data={data} grain={grain} setGrain={setGrain} onExplore={onExplore} />
+        <MobileWorkload days={workload} />
+        {changes || <p class="insight-card">{c.reschedules ? 'Task details unavailable for recorded changes.' : 'No schedule changes recorded in this period.'}</p>}
+        <div class="insight-details">
+          <Disclosure id="mobile-deadlines" title={has.deadlines ? `Deadlines · ${dl.onTime.length} of ${dl.passed} on time` : 'Deadlines'}>
+            {deadlines || <p>No deadlines passed in this period.</p>}
+          </Disclosure>
+          <Disclosure title="Category and priority">
+            {has.patterns ? breakdowns : <p>No completions in this period.</p>}
+          </Disclosure>
+          <Disclosure title="Streaks and recurring tasks">
+            <Patterns data={data} />
+            {recurring || <p>No recurring activity recorded.</p>}
+          </Disclosure>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       {summary && <SummaryBanner s={summary} />}
@@ -584,31 +682,17 @@ function Dashboard({
 
       <Pair
         left={has.activity && <TaskActivity data={data} grain={grain} setGrain={setGrain} />}
-        right={has.deadlines && <DeadlineBreakdown groups={dl} custom={custom} days={data.days} inspect={inspect} setInspect={setInspect} />}
+        right={deadlines}
       />
-      <Pair left={has.workload && <Workload days={workload} />} right={has.schedule && <ScheduleChanges data={data} rows={rescheduled} />} />
+      <Pair left={has.workload && <Workload days={workload} />} right={changes} />
 
       {has.patterns && (
         <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <BarList
-            title="Completed by category"
-            color="bg-chart-completed"
-            rows={data.byCategory
-              .filter((r) => r.completed > 0)
-              .map((r) => ({ key: r.key ?? 'none', label: r.key == null ? 'Uncategorised' : (categoriesById.value.get(r.key)?.name ?? 'Deleted category'), n: r.completed, previous: r.previous }))}
-          />
-          <BarList
-            title="Completed by priority"
-            color="bg-chart-created"
-            rows={[...data.byPriority]
-              .filter((r) => r.completed > 0)
-              .sort((a, b) => PRIORITIES.indexOf(a.key as Priority) - PRIORITIES.indexOf(b.key as Priority))
-              .map((r) => ({ key: r.key ?? '', label: PRIORITY_LABEL[r.key as Priority] ?? String(r.key), n: r.completed, previous: r.previous }))}
-          />
+          {breakdowns}
           <Patterns data={data} />
         </div>
       )}
-      {data.recurring.length > 0 && <Recurring data={data} />}
+      {recurring}
 
       <Unavailable has={has} onExplore={onExplore} />
     </>
@@ -1082,14 +1166,14 @@ function Workload({ days }: { days: WorkloadDay[] }) {
 
 /* ---------------- Schedule changes ---------------- */
 
-function ScheduleChanges({ data, rows }: { data: Analytics; rows: { taskId: string; changes: number; postponed: number; task: Task }[] }) {
+function ScheduleChanges({ data, rows, mobile }: { data: Analytics; mobile: boolean; rows: { taskId: string; changes: number; postponed: number; task: Task }[] }) {
   const c = data.current;
   return (
     <section id="schedule-changes" class={`${CARD} flex flex-col p-5`} aria-labelledby="schedule-title">
       <h2 id="schedule-title" tabIndex={-1} class={`${H2} focus:outline-none`}>
         Schedule changes
       </h2>
-      <p class="mt-1 text-[13px] text-secondary">
+      <p class={mobile ? 'sr-only' : 'mt-1 text-[13px] text-secondary'}>
         {plural(c.reschedules, 'due-date change')} across {plural(c.rescheduledTasks, 'task')}
         {c.postponed > 0 && `, ${c.postponed} postponed`}
       </p>
@@ -1097,8 +1181,8 @@ function ScheduleChanges({ data, rows }: { data: Analytics; rows: { taskId: stri
         {rows.map((r) => {
           const other = r.changes - r.postponed;
           const detail = r.postponed ? `${r.postponed} postponed${other ? `, ${other} other` : ''}` : null;
-          return (
-            <li key={r.taskId} class="flex items-center gap-3 py-2">
+          const content = (
+            <>
               <div class="min-w-0 flex-1">
                 <button type="button" class="block max-w-full truncate rounded-sm text-left text-sm font-medium hover:underline" onClick={() => openTask(r.task.id)} title={r.task.title}>
                   {r.task.title}
@@ -1111,11 +1195,22 @@ function ScheduleChanges({ data, rows }: { data: Analytics; rows: { taskId: stri
               </div>
               {r.task.status !== 'done' && (
                 <ReschedulePicker
+                  sheet={mobile}
                   label={`Reschedule ${r.task.title}`}
                   onPick={(day, when) => rescheduleTo([r.task.id], day.getTime(), `Rescheduled “${truncate(r.task.title)}” to ${when}`)}
                   onCustom={() => openTask(r.task.id)}
                 />
               )}
+            </>
+          );
+          return (
+            <li key={r.taskId} class="flex items-center gap-3 py-2">
+              {mobile ? (
+                <details>
+                  <summary>{r.task.title}<span>{plural(r.changes, 'change')} ›</span></summary>
+                  <div class="flex items-center gap-2">{content}</div>
+                </details>
+              ) : content}
             </li>
           );
         })}

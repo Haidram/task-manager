@@ -1,3 +1,4 @@
+import { MonthDays, WeekDays, taskCategory } from '../components/MobileDates';
 import { useRef, useState } from 'preact/hooks';
 import { MobileActionBar } from '../components/MobileChrome';
 import { TaskMenu } from '../components/TaskItems';
@@ -11,12 +12,10 @@ import {
   formatDayShort,
   formatMonthYear,
   formatTimeShort,
-  formatWeekday,
   formatWeekRangeShort,
   fromDateKey,
   isSameDay,
   startOfDay,
-  startOfMonth,
   startOfWeek,
 } from '../lib/dates';
 import { useBackDismiss, useSwipeToDismiss } from '../lib/mobile';
@@ -60,10 +59,6 @@ function dayEntries(scheduled: readonly Task[], day: number, timed: readonly Age
     'priority',
   ).map((task) => ({ task, start: startOfDay(day).getTime(), minutes: null }));
   return [...allDay, ...timed.map((i) => ({ task: i.task, start: i.start, minutes: i.minutes }))];
-}
-
-function category(task: Task) {
-  return task.categoryId ? state.value.categories.find((c) => c.id === task.categoryId) : null;
 }
 
 /** "10:00" + "AM", split the way the reference shows it. 24-hour locales get one line. */
@@ -229,103 +224,6 @@ export function MobileCalendar() {
   );
 }
 
-/* ---------------- Date pickers ---------------- */
-
-/** Arrow keys move the selection (±1 day, ±1 week) and keep focus on the newly selected date. */
-function onGridKey(e: KeyboardEvent, day: number, onPick: (d: number) => void, vertical: boolean) {
-  const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: vertical ? -7 : 0, ArrowDown: vertical ? 7 : 0 }[e.key];
-  if (!delta) return;
-  e.preventDefault();
-  const next = addDays(day, delta).getTime();
-  onPick(next);
-  const root = (e.currentTarget as HTMLElement | null) ?? null;
-  requestAnimationFrame(() => root?.querySelector<HTMLElement>(`[data-date="${dateKey(next)}"]`)?.focus());
-}
-
-function DayButton({ d, selected, muted, tasks, emphasis, onPick }: { d: number; selected: boolean; muted: boolean; tasks: readonly Task[]; emphasis?: boolean; onPick: (d: number) => void }) {
-  const today = isSameDay(d, Date.now());
-  const dots = sortTasks([...tasks], 'due').slice(0, 3);
-  const n = tasks.length;
-  return (
-    <button
-      type="button"
-      data-date={dateKey(d)}
-      tabIndex={selected ? 0 : -1}
-      aria-pressed={selected}
-      aria-current={today ? 'date' : undefined}
-      aria-label={`${formatDateLong(d)}${n ? `, ${n} ${n === 1 ? 'event' : 'events'}` : ''}`}
-      onClick={() => onPick(d)}
-      class="group flex h-12 w-full flex-col items-center justify-start focus-visible:outline-none"
-    >
-      <span
-        class={`inline-flex size-10 items-center justify-center rounded-[13px] text-[16px] tabular-nums transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring ${
-          selected
-            ? 'bg-brand font-semibold text-on-inverse'
-            : today
-              ? 'font-bold text-accent ring-1 ring-accent/60 ring-inset'
-              : `${emphasis ? 'font-semibold' : ''} ${muted ? 'text-mute' : 'text-ink'} group-hover:bg-hover`
-        }`}
-      >
-        {new Date(d).getDate()}
-      </span>
-      <span class="mt-0.5 flex h-1.5 items-center gap-[3px]" aria-hidden="true">
-        {dots.map((t) => (
-          <span key={t.id} class="size-1.5 rounded-full" style={{ backgroundColor: categoryColorVar(category(t)) }} />
-        ))}
-      </span>
-    </button>
-  );
-}
-
-function Weekdays({ start }: { start: number }) {
-  return (
-    <div class="grid grid-cols-7 text-center text-[13px] font-medium text-secondary" aria-hidden="true">
-      {Array.from({ length: 7 }, (_, i) => {
-        const d = addDays(start, i).getTime();
-        return <span key={d}>{formatWeekday(d, 'narrow')}</span>;
-      })}
-    </div>
-  );
-}
-
-/** The complete month (five or six rows) in the user's local time. Tapping a date selects it; there is no drag. */
-function MonthDays({ day, weekStart, byDay, onPick }: { day: number; weekStart: 0 | 1; byDay: Map<string, Task[]>; onPick: (d: number) => void }) {
-  const first = startOfMonth(day);
-  const gridStart = startOfWeek(first, weekStart);
-  const inMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-  const lead = Math.round((first.getTime() - gridStart.getTime()) / (24 * HOUR));
-  const weeks = Math.ceil((lead + inMonth) / 7);
-  const days = Array.from({ length: weeks * 7 }, (_, i) => addDays(gridStart, i).getTime());
-  return (
-    <div class="mt-4" data-weeks={weeks}>
-      <Weekdays start={gridStart.getTime()} />
-      {/* Arrow keys move between the date buttons inside (roving focus). */}
-      <fieldset class="mt-2 grid min-w-0 grid-cols-7 gap-y-1" onKeyDown={(e) => onGridKey(e, day, onPick, true)}>
-        <legend class="sr-only">{formatMonthYear(day)}</legend>
-        {days.map((d) => (
-          <DayButton key={d} d={d} selected={isSameDay(d, day)} muted={new Date(d).getMonth() !== first.getMonth()} tasks={byDay.get(dateKey(d)) ?? []} onPick={onPick} />
-        ))}
-      </fieldset>
-    </div>
-  );
-}
-
-function WeekDays({ day, weekStart, byDay, onPick }: { day: number; weekStart: number; byDay: Map<string, Task[]>; onPick: (d: number) => void }) {
-  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i).getTime());
-  return (
-    <div class="mt-4">
-      <Weekdays start={weekStart} />
-      {/* Arrow keys move between the date buttons inside (roving focus). */}
-      <fieldset class="mt-2 grid min-w-0 grid-cols-7" onKeyDown={(e) => onGridKey(e, day, onPick, false)}>
-        <legend class="sr-only">Week of {formatDateLong(weekStart)}</legend>
-        {days.map((d) => (
-          <DayButton key={d} d={d} selected={isSameDay(d, day)} muted={false} emphasis tasks={byDay.get(dateKey(d)) ?? []} onPick={onPick} />
-        ))}
-      </fieldset>
-    </div>
-  );
-}
-
 /* ---------------- Agenda ---------------- */
 
 function Agenda({ entries }: { entries: Entry[] }) {
@@ -343,7 +241,7 @@ function Agenda({ entries }: { entries: Entry[] }) {
 
 function AgendaRow({ entry }: { entry: Entry }) {
   const { task, start, minutes } = entry;
-  const cat = category(task);
+  const cat = taskCategory(task);
   const done = isDone(task);
   const [clock, period] = minutes == null ? ['All', 'day'] : timeParts(start);
   const meta = [cat?.name ?? 'No category', minutes == null ? null : durationShort(minutes)].filter(Boolean).join(' · ');

@@ -54,7 +54,7 @@ function DesktopHome() {
         <Card class="overflow-hidden">
           <CardHeader title="Today's tasks" action={<div class="flex items-center gap-3"><span class="text-[13px] text-secondary">{remaining.length} remaining</span><button type="button" onClick={() => setPrioritySort(!prioritySort)} class="rounded-sm border border-divider bg-elevated px-3 py-2 text-xs font-medium text-secondary hover:bg-hover">{prioritySort ? 'Priority ↓' : 'Due date ↑'}</button></div>} />
           {remaining.length ? (
-            <ul class="space-y-2 px-4 pb-4">
+            <ul class="space-y-2 px-4 pb-4 lg:pt-4">
               {remaining.map((task, index) => <TodayTask key={task.id} task={task} featured={index === 0} />)}
             </ul>
           ) : <EmptyState icon="check" title="All clear for today" body="Add a task or enjoy the breathing room." />}

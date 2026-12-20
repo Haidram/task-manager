@@ -704,7 +704,7 @@ export function Segmented<T extends string>({
   optionClassName = '',
 }: {
   value: T;
-  options: { value: T; label: string; icon?: IconName }[];
+  options: { value: T; label: string; icon?: IconName; count?: number }[];
   onChange: (v: T) => void;
   label: string;
   className?: string;
@@ -736,6 +736,7 @@ export function Segmented<T extends string>({
         >
           {o.icon && <Icon name={o.icon} size={14} />}
           {o.label}
+          {o.count != null && <span class="segment-count">{o.count}</span>}
         </button>
       ))}
     </div>

@@ -27,6 +27,19 @@ function task(id: string, title: string, dueAt: number | null, priority: Task['p
 }
 
 describe('suggestDayPlan', () => {
+  test('a saved range stays editable and reserves its slot until regeneration', () => {
+    const startAt = new Date(2026, 5, 10, 9, 30).getTime();
+    const endAt = new Date(2026, 5, 10, 10, 30).getTime();
+    const saved = { ...task('saved', 'Saved', endAt, 'low', 60), startAt };
+    const other = task('early', 'Earlier deadline', startAt);
+    const settings = { preservePlannedTimes: true };
+    const result = suggestDayPlan([other, saved], [], NOW, settings);
+    expect(result.blocks[0]).toMatchObject({ kind: 'task', taskId: 'saved', startAt, endAt });
+    expect(result.blocks[1]?.startAt).toBe(endAt);
+    const fresh = suggestDayPlan([other, saved], [], NOW, settings, true);
+    expect(fresh.blocks[0]?.startAt).toBe(fresh.startAt);
+  });
+
   test('rounds start time up, places tasks around events, and honors due order', () => {
     const dueSoon = task('a', 'Due soon', new Date(2026, 5, 10, 11).getTime(), 'low');
     const dueLater = task('b', 'Due later', new Date(2026, 5, 10, 14).getTime(), 'high');

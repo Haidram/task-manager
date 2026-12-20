@@ -144,8 +144,8 @@
     background: #15211f;
   }
   dialog.plan-dialog::backdrop { background: rgb(12 20 19 / 0.7); }
-  dialog.plan-dialog > div { height: 100%; }
-  dialog.plan-dialog > div > div:last-child { padding: 0 30px 30px; border-top: 0; }
+  dialog.plan-dialog > div:where(:first-child) { height: 100%; }
+  dialog.plan-dialog > div:where(:first-child) > div:last-child { padding: 0 30px 30px; border-top: 0; }
   h1, h2, h3 { text-wrap: balance; }
   @media (pointer: fine) {
     html { overscroll-behavior: none; }
@@ -184,8 +184,8 @@
     border-radius: 24px 24px 0 0;
     animation: sheet-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  dialog.plan-dialog > div { height: auto; max-height: inherit; }
-  dialog.plan-dialog > div > div:last-child { padding: 0 18px max(18px, env(safe-area-inset-bottom)); }
+  dialog.plan-dialog > div:where(:first-child) { height: auto; max-height: inherit; }
+  dialog.plan-dialog > div:where(:first-child) > div:last-child { padding: 0 18px max(18px, env(safe-area-inset-bottom)); }
   /* Generic bottom sheet built on <Dialog> (Calendar's Unscheduled list). */
   dialog.sheet-dialog {
     width: 100%;
@@ -198,6 +198,66 @@
     animation: sheet-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   dialog.sheet-dialog > div > div:first-child { border-bottom: 0; padding-inline: 18px; }
+  .board-status-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1.55fr 1fr;
+    gap: 2px;
+    height: auto;
+  }
+  .board-status-tabs [role=radio] {
+    height: auto;
+    min-height: 44px;
+    padding: 5px 2px;
+    font-size: clamp(13px, 3.7vw, 15px);
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .board-status-tabs .segment-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: 12px;
+    line-height: 22px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .board-status-tabs [aria-checked=true] .segment-count {
+    background: var(--brand);
+    color: var(--on-inverse);
+  }
+  .filter-choice label {
+    display: block;
+    margin-bottom: 7px;
+    color: var(--secondary);
+    font-size: 15px;
+  }
+  .filter-choice .entry-choice {
+    min-height: 48px;
+    padding: 10px 14px;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    background: var(--surface);
+    font-size: 15px;
+  }
+  .filter-choice .entry-choice strong { margin: 0; text-align: center; }
+  .filter-choice .entry-choice[aria-expanded=true] { border-color: var(--accent); }
+  @media (max-height: 760px) {
+    .filter-choice {
+      display: grid;
+      grid-template-columns: 5rem minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+    }
+    .filter-choice label { margin: 0; font-size: 14px; }
+    .filter-choice .entry-choice { font-size: 14px; padding-inline: 8px; }
+    .filter-sheet form > [aria-live]:empty { min-height: 0; }
+  }
   /* Task filters (frame 12): a page-sized title, and the X sized for a thumb. */
   dialog.filter-sheet > div > div:first-child { padding-top: 22px; align-items: center; }
   dialog.filter-sheet > div > div:first-child h2 { font-size: 24px; font-weight: 700; }

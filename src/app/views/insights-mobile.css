@@ -1,0 +1,123 @@
+@media (max-width: 639px) {
+  .insight-controls {
+    position: sticky;
+    top: calc(68px + env(safe-area-inset-top));
+    z-index: 20;
+    display: grid;
+    grid-template-columns: 1.62fr 1fr;
+    gap: 10px;
+    padding-block: 4px 16px;
+    margin-top: -8px;
+    background: var(--surface);
+  }
+  .insight-controls > button, .insight-summary a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    gap: 4px;
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    background: var(--elevated);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .insight-range {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .insight-range [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+  .insight-range :is(input, button) { min-height: 44px; }
+  .insight-range input { min-width: 0; max-width: 100%; padding-inline: 4px; }
+  .phone-insights {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .phone-insights :is(a, button, summary, details) {
+    scroll-margin-block: calc(154px + env(safe-area-inset-top)) calc(88px + env(safe-area-inset-bottom));
+  }
+  .insight-card, .insight-metrics > *, .insight-details details, .phone-insights #schedule-changes {
+    padding: 15px;
+    background: var(--elevated);
+    border: 1px solid var(--divider);
+    border-radius: 16px;
+  }
+  .phone-insights h2 { font-size: 17px; font-weight: 700; }
+  .insight-summary { background: var(--accent-soft); padding-bottom: 20px; }
+  .insight-summary h2 { font-size: 20px; line-height: 1.25; }
+  .insight-summary p { margin: 6px 0 16px; color: var(--secondary); }
+  .insight-summary a { background: var(--brand); color: var(--on-inverse); border: none; }
+  .insight-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .insight-metrics > * {
+    display: grid;
+    align-content: space-between;
+    min-height: 103px;
+    padding: 10px 12px;
+    text-align: left;
+    font-size: 13px;
+    color: var(--secondary);
+    border-radius: 14px;
+  }
+  .insight-metrics strong { font-size: 28px; color: var(--ink); line-height: 1.25; }
+  .insight-metrics .text-danger { color: var(--chart-overdue); }
+  .insight-limited p { margin-top: 12px; color: var(--secondary); }
+  .insight-limited p:where(:first-of-type) { font-size: 15px; color: var(--ink); }
+  .insight-limited button { margin-top: 10px; }
+  .insight-card button { color: var(--accent); min-height: 44px; }
+  .insight-card header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+  .insight-activity { padding-block: 3px 12px; }
+  .insight-activity header button { font-weight: 600; }
+  .insight-activity p { display: flex; flex-wrap: wrap; gap: 8px 12%; color: var(--info); font-size: 13px; }
+  .insight-activity :where(p span + span) { color: var(--accent); }
+  .insight-activity .entry-choice {
+    margin-block: 12px;
+    padding-inline: 12px;
+    background: var(--surface);
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+  }
+  .insight-activity .entry-choice[aria-expanded=true] { border-color: var(--accent); }
+  .insight-activity table { width: 100%; font-size: 12px; text-align: right; }
+  .insight-activity th:where(:first-child) { text-align: left; }
+  .insight-activity :is(td, th) { padding: 6px 2px; border-top: 1px solid var(--divider); }
+  .insight-bars, .insight-axis, .insight-workload > div { display: flex; margin-top: 12px; }
+  .insight-bars > div {
+    height: 66px;
+    flex: 1;
+    display: flex;
+    align-items: end;
+    justify-content: center;
+    gap: 5%;
+  }
+  .insight-bars span { width: 38%; max-width: 12px; background: var(--chart-created); border-radius: 2px; }
+  .insight-bars span + span { background: var(--chart-completed); }
+  .insight-axis, .insight-workload header span, .insight-workload small { font-size: 12px; color: var(--secondary); }
+  .insight-axis { position: relative; height: 18px; }
+  .insight-axis :where(span) { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .insight-workload a { flex: 1; text-align: center; min-width: 0; }
+  .insight-workload a { display: flex; flex-direction: column; justify-content: end; align-items: center; font-size: 13px; }
+  .insight-workload a span { width: 55%; max-width: 22px; margin-top: 4px; border-radius: 4px; }
+  .insight-workload small { margin-top: 12px; }
+  .insight-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .insight-details details { padding: 0; }
+  .insight-details summary { display: flex; align-items: center; justify-content: space-between; padding: 14px; cursor: pointer; }
+  .insight-details summary::-webkit-details-marker { display: none; }
+  .insight-details [open] summary svg { transform: rotate(180deg); }
+  .insight-details details > :is(section, p) { border: none; padding: 0 14px 16px; margin: 0; }
+  .insight-details table { min-width: 0; font-size: 12px; }
+  .insight-details table:has(thead) { table-layout: fixed; }
+  .insight-details table th { padding-inline: 2px; }
+  .insight-details table td { white-space: normal; }
+  .phone-insights #schedule-changes li { padding: 0; border: 0; }
+  .phone-insights #schedule-changes details { width: 100%; min-width: 0; }
+  .phone-insights #schedule-changes summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; cursor: pointer; }
+  .phone-insights #schedule-changes summary span { flex: none; font-size: 13px; color: var(--accent); font-weight: 600; }
+  .phone-insights #schedule-changes details[open] summary span { display: none; }
+  .phone-insights #schedule-changes li button { min-height: 44px; white-space: normal; }
+  .phone-insights #schedule-changes li p { color: var(--accent); }
+}

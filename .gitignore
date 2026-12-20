@@ -42,6 +42,7 @@ skills-lock.json
 playwright-report/
 test-results/
 coverage/
+mobile-references/
 
 # Database exports (personal data): see DEPLOYMENT.md
 backups/

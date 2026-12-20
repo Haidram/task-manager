@@ -391,3 +391,68 @@ test('plan my day: swiping the sheet down closes it, a short drag springs back, 
   await expect(page.getByText('Plan applied')).toHaveCount(0);
   await context.close();
 });
+
+test('plan edits ranges and deadlines for proposed and undated tasks only on Apply', async ({ page }) => {
+  test.setTimeout(90000);
+  await morning(page);
+  await signIn(page, 'plan-edit', { width: 320, height: 640 });
+  await addTask(page, 'Draft proposal today 4pm');
+  await addTask(page, 'Review notes');
+  await addTask(page, 'Send report');
+  const open = page.locator('main button').filter({ hasText: 'Plan my day' });
+  const plan = page.getByRole('dialog', { name: 'Plan my day' });
+  const edit = page.getByRole('dialog', { name: 'Edit times' });
+  const startEditing = async () => {
+    await open.click();
+    await plan.getByRole('button', { name: 'Edit times' }).click();
+  };
+  const setTime = async (label, hour) => {
+    await edit.getByRole('button', { name: new RegExp(`^${label} `) }).click();
+    const picker = edit.getByRole('dialog', { name: label, exact: true });
+    await picker.getByRole('button', { name: 'Today' }).click();
+    await picker.getByLabel('Hour').fill(String(hour));
+    await picker.getByLabel('Minute').fill('00');
+    await picker.getByRole('button', { name: 'PM', exact: true }).click();
+    await picker.getByRole('button', { name: 'Done' }).click();
+    await expect(picker).toBeHidden();
+  };
+  const save = edit.getByRole('button', { name: 'Save times' });
+  const tasks = async () => (await (await page.request.get('/api/data')).json()).tasks;
+  await expect.poll(async () => (await tasks()).length).toBe(3);
+  await startEditing();
+  await plan.getByRole('button', { name: 'Edit times for Draft proposal' }).click();
+  await edit.getByRole('radio', { name: 'Deadline' }).click();
+  await setTime('Deadline', 5);
+  await save.click();
+  await plan.getByRole('button', { name: 'Cancel' }).click();
+  expect(new Date((await tasks()).find((t) => t.title === 'Draft proposal').dueAt).getHours()).toBe(16);
+
+  await startEditing();
+  await plan.getByRole('button', { name: 'Edit times for Draft proposal' }).click();
+  await setTime('Start', 1);
+  await expect(save).toBeDisabled();
+  await setTime('End', 2);
+  await shot(page, '02-edit-range');
+  await save.click();
+  await plan.getByRole('button', { name: 'Set time for Review notes' }).click();
+  await setTime('Start', 3);
+  await setTime('End', 4);
+  await save.click();
+  await plan.getByRole('button', { name: 'Set time for Send report' }).click();
+  await edit.getByRole('radio', { name: 'Deadline' }).click();
+  await setTime('Deadline', 5);
+  await save.click();
+  await plan.getByRole('button', { name: 'Done editing' }).click();
+  await shot(page, '02-staged');
+  await plan.getByRole('button', { name: 'Apply plan' }).click();
+  await expect.poll(async () => Object.fromEntries((await tasks()).map((t) => [
+    t.title, [t.startAt == null ? null : new Date(t.startAt).getHours(), new Date(t.dueAt).getHours()],
+  ]))).toEqual({ 'Draft proposal': [13, 14], 'Review notes': [15, 16], 'Send report': [null, 17] });
+  await startEditing();
+  await plan.getByRole('button', { name: 'Edit times for Draft proposal' }).click();
+  await expect(edit.getByRole('button', { name: /^Start / })).toContainText('1:00 PM');
+  await expect(edit.getByRole('button', { name: /^End / })).toContainText('2:00 PM');
+  await page.goBack();
+  await expect(edit).toBeHidden();
+  await expect(plan).toBeVisible();
+});

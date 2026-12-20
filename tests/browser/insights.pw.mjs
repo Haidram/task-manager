@@ -221,4 +221,149 @@ test('a new account sees the onboarding without a request', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Add Task', exact: true })).toBeVisible();
   expect(requests).toEqual([]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/insights-empty.png`, fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Add Task', exact: true })).toHaveCount(0);
+});
+
+async function checkPhones(page, name) {
+  await expect(page.getByText('Updating…', { exact: true })).toHaveCount(0);
+  for (const width of [390, 430, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.locator('.phone-insights')).toBeVisible();
+    await expect(page.locator('[data-mobile-actions]')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    if (SHOTS) {
+      const options = { style: 'astro-dev-toolbar { display: none !important; }', animations: 'disabled' };
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ ...options, path: `${SHOTS}/${name}-${width}.png`, fullPage: name === 'expanded' });
+      if (name === 'active') {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await page.screenshot({ ...options, path: `${SHOTS}/patterns-${width}.png` });
+        await page.evaluate(() => window.scrollTo(0, 0));
+      }
+    }
+  }
+}
+
+test('mobile insights distinguishes failed, missing and zero figures', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `insights-phone-low-${Date.now()}@example.com`);
+  const save = await seedWorkspace(page);
+  await save([task({ createdAt: Date.now() - HOUR })]);
+  await page.route('**/api/analytics?*', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }), { times: 1 });
+  await page.goto('/app/insights');
+  await expect(page.getByText('Insights couldn’t load')).toBeVisible();
+  await expect(page.locator('.insight-metrics')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Try Again' }).click();
+  await expect(page.locator('.insight-metrics strong')).toHaveText(['0', '0', '—', '—']);
+  await expect(page.locator('.insight-bars')).toHaveCount(0);
+  await expect(page.getByText('No schedule changes recorded in this period.')).toBeVisible();
+  await checkPhones(page, 'limited');
+  await page.getByRole('button', { name: /Explore last 30 days/ }).click();
+  await expect(page).toHaveURL(/range=30/);
+  await save([task({ createdAt: Date.now() - 48 * HOUR, dueAt: Date.now() - HOUR })]);
+  await page.goto('/app/insights');
+  await expect(page.locator('.insight-metrics strong')).toHaveText(['0', '1', '0%', '0%']);
+  await expect(page.getByRole('link', { name: /Review overdue/ })).toHaveAttribute('href', '/app/tasks?due=overdue');
+  await checkPhones(page, 'overdue');
+});
+
+test('mobile activity, drill-downs and upcoming days share the filtered dashboard', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await signIn(page, `insights-phone-${Date.now()}@example.com`);
+  const save = await seedWorkspace(page);
+  const tasks = figmaWeek();
+  await save(tasks);
+  const open = tasks.find(t => t.status !== 'done' && !t.dueAt);
+  await save([{ ...open, dueAt: Date.now() + 48 * HOUR, updatedAt: Date.now() + 1 }]);
+  await save([{ ...open, dueAt: Date.now() + 72 * HOUR, updatedAt: Date.now() + 2 }]);
+  const requests = [];
+  page.on('request', r => r.url().includes('/api/analytics') && requests.push(r.url()));
+  await page.goto('/app/insights');
+  await expect(page.locator('.insight-metrics strong')).toHaveText(['12', '1', '90%', '70%']);
+  await expect(page.getByText('3 more tasks finished')).toBeVisible();
+  await expect(page.locator('#schedule-changes')).toContainText('1 postponed, 1 other');
+  await checkPhones(page, 'active');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await checkPhones(page, 'light');
+  await page.addStyleTag({ content: 'astro-dev-toolbar { display: none !important; }' });
+  await page.locator('#schedule-changes summary').click();
+  await expect(page.getByRole('button', { name: /^Reschedule / })).toBeVisible();
+  await page.locator('#schedule-changes summary').click();
+  await page.getByRole('button', { name: /Table/ }).click();
+  const rows = page.locator('.insight-activity tbody tr');
+  await expect(rows).toHaveCount(7);
+  const group = page.getByRole('button', { name: /Group by/ });
+  await group.click();
+  const grouping = page.getByRole('dialog', { name: 'Group by' });
+  await expect(grouping.getByRole('button', { name: 'Daily' })).toHaveAttribute('aria-pressed', 'true');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/group-by.png`, animations: 'disabled' });
+  await grouping.getByRole('button', { name: 'Weekly' }).click();
+  await expect(group).toHaveText(/Weekly/);
+  await expect(rows).not.toHaveCount(7);
+  await expect(page.locator('.insight-activity p')).toHaveText('15 created 12 completed');
+  await group.click();
+  await grouping.getByRole('button', { name: 'Daily' }).click();
+  await expect(rows).toHaveCount(7);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/table.png`, animations: 'disabled' });
+  for (const [i, n] of [15, 12].entries()) {
+    expect((await rows.locator(`td:nth-child(${i + 2})`).allTextContents()).reduce((sum, x) => sum + Number(x), 0)).toBe(n);
+  }
+  await page.getByRole('button', { name: /Chart/ }).click();
+  await page.getByRole('button', { name: /Still overdue/ }).click();
+  await expect(page.locator('#deadline-tasks li')).toHaveCount(1);
+  await page.getByText('Category and priority').click();
+  await expect(page.getByRole('heading', { name: 'Completed by priority' })).toBeVisible();
+  await page.getByText('Streaks and recurring tasks').click();
+  await expect(page.getByText('Current streak')).toBeVisible();
+  await expect(page.getByText('No recurring activity recorded.')).toBeVisible();
+  await checkPhones(page, 'expanded');
+  const links = page.locator('.insight-workload a');
+  await expect(links).toHaveCount(7);
+  const dates = () => links.evaluateAll(nodes => nodes.map(a => a.href));
+  const upcoming = await dates();
+  expect(requests).toHaveLength(1);
+  const range = page.locator('.insight-controls button').first();
+  await range.click();
+  await expect(page.getByRole('button', { name: '7 days', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(range).toBeFocused();
+  await range.click();
+  await page.getByRole('button', { name: '30 days' }).click();
+  await expect(page).toHaveURL(/range=30/);
+  await expect(page.locator('.insight-metrics strong').first()).toHaveText('21');
+  expect(await dates()).toEqual(upcoming);
+  await range.click();
+  const custom = page.getByRole('dialog', { name: 'Time range' });
+  const yesterday = await page.evaluate(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  });
+  await custom.getByLabel('From').fill(yesterday);
+  await custom.getByLabel('To', { exact: true }).fill(yesterday);
+  await custom.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.locator('.insight-metrics strong').first()).toHaveText('3');
+  await expect(page.locator('.insight-bars > div')).toHaveCount(1);
+  expect(await dates()).toEqual(upcoming);
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  const filters = page.getByRole('dialog', { name: 'Insights filters' });
+  await expect(filters.getByLabel('Category')).toHaveText('All categories');
+  await expect(filters.getByLabel('Assignee')).toHaveText('Anyone');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/filters.png`, animations: 'disabled' });
+  await filters.getByLabel('Priority').click();
+  const priority = page.getByRole('dialog', { name: 'Priority' });
+  await expect(priority.getByRole('button', { name: 'All priorities' })).toBeFocused();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/priority.png`, animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await expect(filters.getByLabel('Priority')).toBeFocused();
+  await filters.getByLabel('Priority').click();
+  await priority.getByRole('button', { name: 'High', exact: true }).click();
+  await expect(filters.getByLabel('Priority')).toHaveText('High');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByText('No tasks match these filters')).toBeVisible();
+  await page.getByRole('button', { name: 'Reset Filters', exact: true }).click();
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(card(page, 'Tasks completed')).toContainText('12');
 });

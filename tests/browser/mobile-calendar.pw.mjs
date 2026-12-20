@@ -34,6 +34,7 @@ async function scheduleFromFreeSlot(page, title) {
   await page.locator('[data-free-slot]').getByRole('button', { name: 'Schedule a task' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Title').fill(title);
+  await dialog.getByRole('button', { name: /Next/ }).click();
   await dialog.getByRole('button', { name: 'Create task' }).click();
   await expect(dialog).toBeHidden();
 }

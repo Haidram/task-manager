@@ -1,3 +1,6 @@
+import { MobileChoice } from './MobileChoice';
+import { EntryDate } from './EntryDatePanel';
+import { scheduleError, useTaskEntry } from './TaskEntry';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { MINUTE, addDays, dateKey, formatHour, formatDateTime, formatTime, fromDateKey, fromLocalInput, isSameDay, timeAgo, toLocalInput } from '../lib/dates';
 import { describeRecurrence } from '../lib/recurrence';
@@ -118,12 +121,33 @@ function DetailedTaskDialog({ existing, draft, inboxId, quickReturn, missing }: 
   const titleRef = useRef<HTMLInputElement>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
   const durationRef = useRef<HTMLInputElement>(null);
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const pendingCategory = quickReturn?.newCategoryName;
+  const [usePending, setUsePending] = useState(!!pendingCategory);
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial) || (!!quickReturn?.newCategoryName && !usePending);
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
   const requestClose = () => {
-    if (dirty && !confirmDiscard) setConfirmDiscard(true);
+    const warn = mobile ? dirty || (quickReturn && form.title.trim()) : dirty && !confirmDiscard;
+    if (warn) setConfirmDiscard(true);
     else closeEditor();
   };
+  const [tab, setTab] = useState<'details' | 'schedule'>('details');
+  const scheduleTab = tab === 'schedule';
+  const submitting = useRef(false);
+  const back = () => {
+    if (confirmDiscard) setConfirmDiscard(false);
+    else if (scheduleTab) setTab('details');
+    else if (quickReturn) {
+      const seed = usePending && pendingCategory ? `${form.title} #${pendingCategory}` : form.title;
+      returnToQuickAdd({ seed, draft: form });
+    } else requestClose();
+  };
+  const mobile = useTaskEntry(!existing && !missing && 'details', back);
+  useEffect(() => {
+    if (mobile) {
+      const body = titleRef.current?.closest('form')?.parentElement;
+      if (body) body.scrollTop = 0;
+    }
+  }, [mobile, tab]);
   const byId = tasksById.value;
   const candidates = s.tasks.filter((task) => live(task) && task.id !== existing?.id && !form.dependsOn.includes(task.id) && !(existing && wouldCreateCycle(existing.id, task.id, byId)));
   const dateInputValue = (value: number | null) => value == null ? '' : form.allDay ? dateKey(value) : toLocalInput(value);
@@ -248,7 +272,7 @@ function DetailedTaskDialog({ existing, draft, inboxId, quickReturn, missing }: 
     setForm((f) => {
       if (allDay) return { ...f, allDay, startAt: toDay(f.startAt), dueAt: toDay(f.dueAt) };
       // Back to timed: a start-and-end task gets its duration again.
-      if (timing === 'block' && f.startAt != null) return { ...f, allDay, dueAt: f.startAt + currentMinutes() * MINUTE };
+      if (!mobile && timing === 'block' && f.startAt != null) return { ...f, allDay, dueAt: f.startAt + currentMinutes() * MINUTE };
       return { ...f, allDay };
     });
     if (!allDay) setEndBy('duration');
@@ -257,20 +281,32 @@ function DetailedTaskDialog({ existing, draft, inboxId, quickReturn, missing }: 
     event?.preventDefault();
     const title = form.title.trim();
     if (!title) { setError('Enter a title for the task.'); titleRef.current?.focus(); return; }
-    if (showDuration && form.startAt != null && parseMinutes(durationText) == null) { setError('Duration must be a whole number of minutes above 0.'); durationRef.current?.focus(); return; }
-    if (form.startAt != null && form.dueAt != null && form.dueAt < form.startAt) { setError(form.allDay ? 'End date must be on or after the start date.' : 'End time must be after the start time.'); return; }
+    if (!mobile && showDuration && form.startAt != null && parseMinutes(durationText) == null) { setError('Duration must be a whole number of minutes above 0.'); durationRef.current?.focus(); return; }
+    const issue = mobile && scheduleError(form);
+    if (issue) { setError(issue); return; }
+    if (!mobile && form.startAt != null && form.dueAt != null && form.dueAt < form.startAt) { setError(form.allDay ? 'End date must be on or after the start date.' : 'End time must be after the start time.'); return; }
     const schedule = normalizeSchedule(form);
     if (schedule.recurrence && schedule.dueAt == null) { setError('Repeating tasks need a date.'); return; }
     const payload = { ...schedule, title, subtasks: form.subtasks.filter((item) => item.title.trim()) };
     if (existing) updateTask(existing.id, payload, `Saved “${title.slice(0, 40)}”`);
     else {
-      const created = createTask(payload);
+      if (submitting.current) return;
+      submitting.current = true;
+      let created: Task;
+      try {
+        if (usePending && pendingCategory) payload.categoryId = createCategory(pendingCategory).id;
+        created = createTask(payload);
+      } catch {
+        submitting.current = false;
+        setError('Could not create task. Please try again.');
+        return;
+      }
       if (inboxId) void setItemStatus(inboxId, 'converted', created.id);
     }
     closeEditor();
   };
   useEffect(() => {
-    if (!existing) requestAnimationFrame(() => titleRef.current?.focus());
+    if (!existing && !mobile) requestAnimationFrame(() => titleRef.current?.focus());
     requestAnimationFrame(updateDescriptionHeight);
   }, []);
   useEffect(() => {
@@ -290,6 +326,107 @@ function DetailedTaskDialog({ existing, draft, inboxId, quickReturn, missing }: 
     const freq = value as Frequency;
     set('recurrence', { freq, interval: 1, ...(freq === 'weekly' ? { byWeekday: [new Date(form.dueAt ?? Date.now()).getDay()] } : {}) });
   };
+
+  const Choice = mobile ? MobileChoice : SelectField;
+  const metadata = <>
+        <Choice label="Status" value={form.status} onChange={(value) => set('status', value as Form['status'])} options={STATUSES.map((value) => ({ value, label: STATUS_LABEL[value], disabled: value === 'done' && form.type === 'perpetual' }))} />
+        <div class="relative"><Choice label="Priority" value={form.priority} onChange={(value) => set('priority', value as Form['priority'])} options={PRIORITIES.map((value) => ({ value, label: PRIORITY_LABEL[value] }))} /><span class={`pointer-events-none absolute top-[39px] right-8 inline-block size-2 rounded-full ${({ urgent: 'bg-danger', high: 'bg-warning', medium: 'bg-accent', low: 'bg-mute' } as const)[form.priority]}`} /></div>
+        <div class="relative"><Choice label="Category" value={usePending ? 'pending' : form.categoryId ?? ''} onChange={(value) => {
+          setUsePending(value === 'pending');
+          set('categoryId', value === 'pending' ? null : value || null);
+        }} options={[{ value: '', label: 'Uncategorised' }, ...(pendingCategory ? [{ value: 'pending', label: pendingCategory }] : []), ...s.categories.map((category) => ({ value: category.id, label: category.name }))]} />{selectedCategory && <span class={`pointer-events-none absolute top-[39px] right-8 inline-block size-2 rounded-full ${CATEGORY_DOT[selectedCategory.color]}`} />}</div>
+        <Choice label="Assignee" value={form.assigneeId} onChange={(value) => set('assigneeId', value)} options={s.members.map((member) => ({ value: member.id, label: member.id === 'me' ? `${member.name} (Self)` : member.name }))} />
+  </>;
+  const extras = <>
+        <section>
+          <ul class="mb-2 space-y-1">{form.subtasks.map((item, index) => <li key={item.id} class="flex items-center gap-2 rounded-[9px] border border-divider px-2 py-1"><input type="checkbox" checked={item.done} aria-label={`Complete ${item.title || 'subtask'}`} onChange={(event) => set('subtasks', form.subtasks.map((row, i) => i === index ? { ...row, done: event.currentTarget.checked, completedAt: event.currentTarget.checked ? Date.now() : null } : row))} /><input class="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none" aria-label="Subtask" placeholder="Subtask" value={item.title} onInput={(event) => set('subtasks', form.subtasks.map((row, i) => i === index ? { ...row, title: event.currentTarget.value } : row))} /><IconButton icon="x" size="sm" label="Remove subtask" onClick={() => set('subtasks', form.subtasks.filter((_, i) => i !== index))} /></li>)}</ul>
+        </section>
+        <section>
+          <ul class="mb-2 flex flex-wrap gap-1.5">{form.dependsOn.map((id) => { const task = byId.get(id); return task ? <li key={id} class="flex items-center gap-1 rounded-md border border-divider px-2 py-1 text-xs"><span class="truncate">{task.title}</span><IconButton icon="x" size="sm" label={`Remove dependency on ${task.title}`} onClick={() => set('dependsOn', form.dependsOn.filter((value) => value !== id))} /></li> : null; })}</ul>
+          <div class="flex flex-wrap items-center gap-2"><Button size="sm" class="border-dashed" onClick={() => set('subtasks', [...form.subtasks, { id: uid(), title: '', done: false, completedAt: null }])}>+ Add subtask</Button><DependencyPicker candidates={candidates} onPick={(id) => set('dependsOn', [...form.dependsOn, id])} /></div>
+        </section>
+  </>;
+  const taskType = <>
+        <div><span class="label">Task type</span><Segmented label="Task type" value={form.type} onChange={(value) => setForm((current) => ({ ...current, type: value, status: value === 'perpetual' && current.status === 'done' ? 'todo' : current.status }))} options={[{ value: 'one_time', label: 'One-time' }, { value: 'perpetual', label: 'Perpetual' }]} /><p class="mt-1.5 text-[13px] text-secondary">{form.type === 'perpetual' ? 'Repeats on a schedule.' : 'Closes when completed.'}</p></div>
+        {form.type === 'perpetual' && <div class="space-y-2"><Choice label="Repeat" value={recurrenceValue} disabled={form.dueAt == null} onChange={setRepeat} options={[{ value: 'none', label: 'Does not repeat' }, { value: 'daily', label: 'Daily' }, { value: 'weekdays', label: 'Every weekday' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }, { value: 'yearly', label: 'Yearly' }]} />{form.recurrence && <div class="flex items-center gap-2 text-sm"><span>Every</span><input type="number" min={1} max={99} class="field w-16" value={form.recurrence.interval} onInput={(event) => { if (form.recurrence) set('recurrence', { ...form.recurrence, interval: Math.max(1, Number(event.currentTarget.value) || 1) }); }} /><span>{{ daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)', yearly: 'year(s)' }[form.recurrence.freq]}</span></div>}</div>}
+  </>;
+
+  if (mobile) {
+    const next = () => {
+      if (!form.title.trim()) {
+        setError('Enter a title for the task.');
+        titleRef.current?.focus();
+        return;
+      }
+      setError(null);
+      setTab('schedule');
+    };
+    const changeDate = (key: 'startAt' | 'dueAt', raw: string) => {
+      const value = parseDateInput(raw);
+      setError(null);
+      setForm((prev) => {
+        const updated = { ...prev, [key]: value };
+        if (updated.startAt == null && updated.dueAt == null) updated.reminderMinutes = null;
+        else if (key === 'startAt' && value != null && prev.startAt == null && prev.reminderMinutes == null)
+          updated.reminderMinutes = s.settings.defaultReminder;
+        return updated;
+      });
+    };
+    const unscheduled = form.startAt == null && form.dueAt == null;
+    return <Dialog open title="Add task" hideTitle onClose={requestClose} className="entry-form"
+      footer={confirmDiscard ? <div class="entry-confirm" role="alert">
+        <span>Discard unsaved changes?</span>
+        <Button onClick={() => setConfirmDiscard(false)}>Keep Editing</Button>
+        <Button variant="danger" onClick={closeEditor}>Discard</Button>
+      </div> : <>
+        {error && <p role="alert" class="text-danger">{error}</p>}
+        {scheduleTab && <Button onClick={back}>Back</Button>}
+        <Button variant="primary" type="submit" form="task-details-form">{scheduleTab ? 'Create task' : 'Next · Schedule →'}</Button>
+      </>}>
+      <form id="task-details-form" class="entry-content" autocomplete="off"
+        onSubmit={(event) => { event.preventDefault(); if (!confirmDiscard) scheduleTab ? save() : next(); }}>
+        <header>
+          <IconButton icon="chevronLeft" label={scheduleTab ? 'Back to details' : quickReturn ? 'Back to quick entry' : 'Back'} onClick={back} />
+          <h2>Add task</h2>
+          <IconButton icon="x" label="Close" onClick={requestClose} />
+        </header>
+        <Segmented label="Task steps" value={tab} options={[{ value: 'details', label: 'Details' }, { value: 'schedule', label: 'Schedule' }]}
+          onChange={(value) => { setError(null); setTab(value); }} />
+        <div>
+          <label for="detail-title" class="label">Task title *</label>
+          <input id="detail-title" class="field" aria-required="true" ref={titleRef} maxLength={200} value={form.title}
+            onInput={(event) => { set('title', event.currentTarget.value); setError(null); }} />
+        </div>
+        {!scheduleTab ? <>
+          <div><label for="detail-description" class="label">Description</label>
+            <textarea id="detail-description" class="field" rows={3} value={form.description}
+              onInput={(event) => { set('description', event.currentTarget.value); updateDescriptionHeight(); }} />
+          </div>
+          <div class="entry-rows">{metadata}</div>
+          <div class="entry-extras">{extras}</div>
+        </> : <>
+          <section>
+            <div class="entry-line"><h3>Timeline</h3>
+              <label>All day <input type="checkbox" checked={form.allDay} onChange={(event) => toggleAllDay(event.currentTarget.checked)} /></label>
+            </div>
+            <div class="entry-rows">
+              {(['startAt', 'dueAt'] as const).map((key) => {
+                const label = key === 'startAt' ? 'Start' : 'Due';
+                const at = form[key];
+                return <EntryDate key={key} label={label} type={dateInputType} value={dateInputValue(at)}
+                  onChange={(value) => changeDate(key, value)} />;
+              })}
+              <MobileChoice label="Reminder" disabled={unscheduled} value={String(form.reminderMinutes ?? '')}
+                onChange={(value) => set('reminderMinutes', value ? Number(value) : null)}
+                options={REMINDERS.map(({ value, label }) => ({ value: String(value ?? ''), label: label.replace('minutes', 'min').replace('start', form.startAt == null ? 'due' : 'start') }))} />
+            </div>
+            {unscheduled && <p class="text-secondary">Set a start or due date to enable reminders.</p>}
+          </section>
+          <div class="entry-type">{taskType}</div>
+        </>}
+      </form>
+    </Dialog>;
+  }
 
   return <Dialog
     open
@@ -376,21 +513,11 @@ function DetailedTaskDialog({ existing, draft, inboxId, quickReturn, missing }: 
           {error && /^(End|Duration|Repeating)/.test(error) && <p id="detail-schedule-error" class="mt-1 text-xs text-danger">{error}</p>}
         </fieldset>
         <SelectField label="Reminder" value={form.reminderMinutes == null ? '' : String(form.reminderMinutes)} disabled={form.startAt == null && form.dueAt == null} onChange={(value) => set('reminderMinutes', value === '' ? null : Number(value))} options={[{ value: '', label: 'None' }, { value: '0', label: 'At start' }, { value: '10', label: '10 min before start' }, { value: '30', label: '30 minutes before start' }, { value: '60', label: '1 hour before' }, { value: '1440', label: '1 day before' }]} />
-        <section>
-          <ul class="mb-2 space-y-1">{form.subtasks.map((item, index) => <li key={item.id} class="flex items-center gap-2 rounded-[9px] border border-divider px-2 py-1"><input type="checkbox" checked={item.done} aria-label={`Complete ${item.title || 'subtask'}`} onChange={(event) => set('subtasks', form.subtasks.map((row, i) => i === index ? { ...row, done: event.currentTarget.checked, completedAt: event.currentTarget.checked ? Date.now() : null } : row))} /><input class="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder="Subtask" value={item.title} onInput={(event) => set('subtasks', form.subtasks.map((row, i) => i === index ? { ...row, title: event.currentTarget.value } : row))} /><IconButton icon="x" size="sm" label="Remove subtask" onClick={() => set('subtasks', form.subtasks.filter((_, i) => i !== index))} /></li>)}</ul>
-        </section>
-        <section>
-          <ul class="mb-2 flex flex-wrap gap-1.5">{form.dependsOn.map((id) => { const task = byId.get(id); return task ? <li key={id} class="flex items-center gap-1 rounded-md border border-divider px-2 py-1 text-xs"><span class="truncate">{task.title}</span><IconButton icon="x" size="sm" label={`Remove dependency on ${task.title}`} onClick={() => set('dependsOn', form.dependsOn.filter((value) => value !== id))} /></li> : null; })}</ul>
-          <div class="flex flex-wrap items-center gap-2"><Button size="sm" class="border-dashed" onClick={() => set('subtasks', [...form.subtasks, { id: uid(), title: '', done: false, completedAt: null }])}>+ Add subtask</Button><DependencyPicker candidates={candidates} onPick={(id) => set('dependsOn', [...form.dependsOn, id])} /></div>
-        </section>
+        {extras}
       </div>
       <div class="space-y-4 border-divider md:border-l md:pl-[26px]">
-        <SelectField label="Status" value={form.status} onChange={(value) => set('status', value as Form['status'])} options={STATUSES.map((value) => ({ value, label: STATUS_LABEL[value], disabled: value === 'done' && form.type === 'perpetual' }))} />
-        <div class="relative"><SelectField label="Priority" value={form.priority} onChange={(value) => set('priority', value as Form['priority'])} options={PRIORITIES.map((value) => ({ value, label: PRIORITY_LABEL[value] }))} /><span class={`pointer-events-none absolute top-[39px] right-8 inline-block size-2 rounded-full ${({ urgent: 'bg-danger', high: 'bg-warning', medium: 'bg-accent', low: 'bg-mute' } as const)[form.priority]}`} /></div>
-        <div class="relative"><SelectField label="Category" value={form.categoryId ?? ''} onChange={(value) => set('categoryId', value || null)} options={[{ value: '', label: 'Uncategorised' }, ...s.categories.map((category) => ({ value: category.id, label: category.name }))]} />{selectedCategory && <span class={`pointer-events-none absolute top-[39px] right-8 inline-block size-2 rounded-full ${CATEGORY_DOT[selectedCategory.color]}`} />}</div>
-        <SelectField label="Assignee" value={form.assigneeId} onChange={(value) => set('assigneeId', value)} options={s.members.map((member) => ({ value: member.id, label: member.id === 'me' ? `${member.name} (Self)` : member.name }))} />
-        <div><span class="label">Task type</span><Segmented label="Task type" value={form.type} onChange={(value) => setForm((current) => ({ ...current, type: value, status: value === 'perpetual' && current.status === 'done' ? 'todo' : current.status }))} options={[{ value: 'one_time', label: 'One-time' }, { value: 'perpetual', label: 'Perpetual' }]} /><p class="mt-1.5 text-[13px] text-secondary">{form.type === 'perpetual' ? 'Repeats on a schedule.' : 'Closes when completed.'}</p></div>
-        {form.type === 'perpetual' && <div class="space-y-2"><SelectField label="Repeat" value={recurrenceValue} disabled={form.dueAt == null} onChange={setRepeat} options={[{ value: 'none', label: 'Does not repeat' }, { value: 'daily', label: 'Daily' }, { value: 'weekdays', label: 'Every weekday' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }, { value: 'yearly', label: 'Yearly' }]} />{form.recurrence && <div class="flex items-center gap-2 text-sm"><span>Every</span><input type="number" min={1} max={99} class="field w-16" value={form.recurrence.interval} onInput={(event) => { if (form.recurrence) set('recurrence', { ...form.recurrence, interval: Math.max(1, Number(event.currentTarget.value) || 1) }); }} /><span>{{ daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)', yearly: 'year(s)' }[form.recurrence.freq]}</span></div>}</div>}
+        {metadata}
+        {taskType}
       </div>
     </form>
   </Dialog>;

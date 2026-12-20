@@ -33,6 +33,7 @@ export interface DayPlan {
 
 export interface DayPlanSettings {
   endOfDayHour?: number;
+  preservePlannedTimes?: boolean;
 }
 
 const STEP_MIN = 15;
@@ -79,6 +80,17 @@ export function suggestDayPlan(
   ordered.sort(regenerate ? priorityFirst : dueFirst);
   if (regenerate && ordered.map((task) => task.id).join('|') === baselineOrder && ordered.length > 1) ordered.reverse();
 
+  // Reserve previously applied ranges before finding gaps for the remaining tasks.
+  const saved = new Map<string, number>();
+  if (settings.preservePlannedTimes && !regenerate) {
+    const today = dateKey(now);
+    for (const task of ordered) {
+      if (task.plannedFor === today && task.startAt != null && dateKey(task.startAt) === today) {
+        saved.set(task.id, task.startAt);
+      }
+    }
+    ordered.sort((a, b) => Number(saved.has(b.id)) - Number(saved.has(a.id)));
+  }
   const occupied: DayPlanBlock[] = [...fixed];
   const planned: DayPlanBlock[] = [];
   const unscheduled: DayPlanBlock[] = [];
@@ -86,13 +98,13 @@ export function suggestDayPlan(
     const durationMin = Math.max(1, task.estimateMin ?? 30);
     const duration = durationMin * MINUTE;
     const dueAt = task.dueAt == null ? null : task.allDay ? endOfDay(task.dueAt).getTime() : task.dueAt;
-    const gaps = freeGaps(startAt, endAt, occupied);
+    const gaps = saved.has(task.id) ? [] : freeGaps(startAt, endAt, occupied);
     const fits = gaps.flatMap((gap) => {
       const candidate = Math.ceil(Math.max(startAt, gap.start) / (STEP_MIN * MINUTE)) * STEP_MIN * MINUTE;
       return candidate + duration <= gap.end ? [candidate] : [];
     });
     const beforeDue = dueAt == null ? [] : fits.filter((candidate) => candidate + duration <= dueAt);
-    const picked = beforeDue[0] ?? fits[0];
+    const picked = saved.get(task.id) ?? beforeDue[0] ?? fits[0];
     const block: DayPlanBlock = {
       id: `task:${task.id}`,
       taskId: task.id,

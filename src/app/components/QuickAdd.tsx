@@ -1,3 +1,4 @@
+import { scheduleError, useTaskEntry } from './TaskEntry';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MINUTE, addDays, formatDue, formatHour, formatTime, startOfDay } from '../lib/dates';
 import { applyQuickAddSuggestion, parseQuickAdd, quickAddSuggestions, removeQuickAddToken, setQuickAddDate, type ParsedTask, type QuickAddOption, type QuickAddToken } from '../lib/nlp';
@@ -92,7 +93,7 @@ function openNative(el: HTMLInputElement | null) {
  * Date and time presets for quick entry. Picking a day keeps the panel open so a time can follow;
  * picking a time finishes. The choice is written back into the text, which stays the source of truth.
  */
-function DatePickerPanel({ parsed, onPick, onClear, close }: { parsed: ParsedTask; onPick: (at: number, withTime: boolean, endAt?: number | null) => void; onClear: () => void; close: () => void }) {
+function DatePickerPanel({ parsed, onPick, onClear, close, mobile }: { mobile: boolean; parsed: ParsedTask; onPick: (at: number, withTime: boolean, endAt?: number | null) => void; onClear: () => void; close: () => void }) {
   const dateRef = useRef<HTMLInputElement>(null);
   const timeRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLInputElement>(null);
@@ -137,10 +138,10 @@ function DatePickerPanel({ parsed, onPick, onClear, close }: { parsed: ParsedTas
     close();
   };
   const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-  return <div class="space-y-3 p-2">
+  return <div class="quick-date-options space-y-3 p-2">
     <div>
       <p class="mb-1.5 text-xs font-medium text-mute">Date</p>
-      <div class="flex flex-wrap gap-1.5">
+      <div class="quick-date-grid quick-days flex flex-wrap gap-1.5">
         <button type="button" role="menuitemradio" aria-checked={day === today} class={pickerChip(day === today)} onClick={() => pickDay(today)}>Today</button>
         <button type="button" role="menuitemradio" aria-checked={day === tomorrow} class={pickerChip(day === tomorrow)} onClick={() => pickDay(tomorrow)}>Tomorrow</button>
         <span class="relative inline-flex">
@@ -154,7 +155,7 @@ function DatePickerPanel({ parsed, onPick, onClear, close }: { parsed: ParsedTas
     </div>
     {day != null && <div>
       <p class="mb-1.5 text-xs font-medium text-mute">{durationMins != null ? 'Start time' : 'Time'}</p>
-      <div class="flex flex-wrap gap-1.5">
+      <div class="quick-date-grid flex flex-wrap gap-1.5">
         <button type="button" role="menuitemradio" aria-checked={minutes == null} class={pickerChip(minutes == null)} onClick={() => { onPick(day, false); close(); }}>All day</button>
         {TIME_PRESETS.map((h) => {
           const active = minutes === h * 60;
@@ -164,7 +165,7 @@ function DatePickerPanel({ parsed, onPick, onClear, close }: { parsed: ParsedTas
         <span class="relative inline-flex">
           <button type="button" role="menuitemradio" aria-checked={otherTime} class={pickerChip(otherTime)} onClick={() => openNative(timeRef.current)}>
             <Icon name="clock" size={14} />
-            {otherTime && at != null ? formatTime(at) : 'Pick a time'}
+            {otherTime && at != null ? formatTime(at) : mobile ? 'Custom' : 'Pick a time'}
           </button>
           <input ref={timeRef} type="time" tabIndex={-1} aria-hidden="true" class="pointer-events-none absolute inset-0 opacity-0" value={minutes == null ? '' : `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`} onChange={(e) => { const [h, m] = e.currentTarget.value.split(':').map(Number); if (h != null && m != null && !Number.isNaN(h)) pickTime(h, m); }} />
         </span>
@@ -172,13 +173,13 @@ function DatePickerPanel({ parsed, onPick, onClear, close }: { parsed: ParsedTas
     </div>}
     {minutes != null && at != null && <div>
       <p class="mb-1.5 text-xs font-medium text-mute">Duration</p>
-      <div class="flex flex-wrap gap-1.5">
+      <div class="quick-date-grid flex flex-wrap gap-1.5">
         <button type="button" role="menuitemradio" aria-checked={durationMins == null} title="Due at this time, no end" class={pickerChip(durationMins == null)} onClick={() => pickDuration(null)}>None</button>
         {DURATION_PRESETS.map((mins) => <button key={mins} type="button" role="menuitemradio" aria-checked={durationMins === mins} class={pickerChip(durationMins === mins)} onClick={() => pickDuration(mins)}>{durationLabel(mins)}</button>)}
         <span class="relative inline-flex">
           <button type="button" role="menuitemradio" aria-checked={otherDuration} class={pickerChip(otherDuration)} onClick={() => openNative(endRef.current)}>
             <Icon name="clock" size={14} />
-            {otherDuration && parsed.dueAt != null ? `Until ${formatTime(parsed.dueAt)}` : 'Pick end time'}
+            {otherDuration && parsed.dueAt != null ? `Until ${formatTime(parsed.dueAt)}` : mobile ? 'End time' : 'Pick end time'}
           </button>
           <input ref={endRef} type="time" tabIndex={-1} aria-hidden="true" class="pointer-events-none absolute inset-0 opacity-0" value={durationMs != null && parsed.dueAt != null ? `${pad(new Date(parsed.dueAt).getHours())}:${pad(new Date(parsed.dueAt).getMinutes())}` : ''} onChange={(e) => { const [h, m] = e.currentTarget.value.split(':').map(Number); if (h != null && m != null && !Number.isNaN(h)) pickEnd(h, m); }} />
         </span>
@@ -194,7 +195,7 @@ export function QuickAdd() {
 
 function QuickAddDialog() {
   const [text, setText] = useState(quickAddSeed.value);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(quickAddSeed.value.length);
   const [focused, setFocused] = useState(true);
   const [active, setActive] = useState(-1);
@@ -203,6 +204,22 @@ function QuickAddDialog() {
   const keepOpen = useRef(false);
   const ctx = { categories: state.value.categories, members: state.value.members };
   const parsed = parseQuickAdd(text, ctx);
+  const [error, setError] = useState('');
+  const saving = useRef(false);
+  const [base, setBase] = useState(quickAddDraft.value);
+  const mobile = useTaskEntry('quick', () => close());
+  const draft = mobile ? base : quickAddDraft.value;
+  const inheritedDate = mobile && parsed.dueAt == null && draft.dueAt != null;
+  const preview = inheritedDate ? { ...parsed, dueAt: draft.dueAt ?? null, startAt: draft.startAt ?? null, allDay: !!draft.allDay } : parsed;
+  const fields = (createMissingCategory: boolean) => {
+    const details = { ...draft, ...parsedToDraft(parsed, { createMissingCategory }) };
+    if (mobile && parsed.newCategoryName && !createMissingCategory) details.categoryId = null;
+    if (mobile && parsed.dueAt != null && parsed.startAt == null) {
+      details.startAt = null;
+      details.reminderMinutes = null;
+    }
+    return details;
+  };
   const close = () => { quickAddOpen.value = false; };
   const onDialogClose = () => {
     if (keepOpen.current) { keepOpen.current = false; return; }
@@ -225,7 +242,7 @@ function QuickAddDialog() {
     document.getElementById(`quick-add-option-${active}`)?.scrollIntoView({ block: 'nearest' });
   }, [active]);
 
-  const syncCaret = (el: HTMLInputElement) => setCaret(el.selectionStart ?? el.value.length);
+  const syncCaret = (el: HTMLInputElement | HTMLTextAreaElement) => setCaret(el.selectionStart ?? el.value.length);
   const accept = (option: QuickAddOption) => {
     if (!suggestions) return;
     const next = applyQuickAddSuggestion(text, suggestions, option);
@@ -253,8 +270,18 @@ function QuickAddDialog() {
 
   const submit = (e?: Event) => {
     e?.preventDefault();
-    if (!parsed.title.trim()) return;
-    const created = createTask({ ...quickAddDraft.value, ...parsedToDraft(parsed) }, { toastLabel: 'Task created' });
+    if (!parsed.title.trim() || saving.current) return;
+    const issue = mobile && scheduleError(fields(false));
+    if (issue) { setError(issue); return; }
+    saving.current = true;
+    let created: Task;
+    try {
+      created = createTask(fields(true), { toastLabel: 'Task created' });
+    } catch {
+      saving.current = false;
+      setError('Could not create task. Please try again.');
+      return;
+    }
     if (quickAddInboxId.value) void setItemStatus(quickAddInboxId.value, 'converted', created.id);
     close();
   };
@@ -269,48 +296,80 @@ function QuickAddDialog() {
     requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.length, next.length); });
   };
   const dateToken = parsed.tokens.find((token) => token.kind === 'date');
+  const visibleDate = dateToken ?? (inheritedDate ? { kind: 'date' as const, raw: '', text: '', start: 0, end: 0 } : undefined);
   const writeText = (next: string) => {
+    setError('');
     setText(next);
     setCaret(next.length);
   };
   const pickDate = (at: number, withTime: boolean, endAt: number | null = null) => writeText(setQuickAddDate(text, dateToken, at, withTime, Date.now(), endAt));
-  const clearDate = () => { if (dateToken) writeText(removeQuickAddToken(text, dateToken)); };
+  const clearDate = () => {
+    setError('');
+    if (mobile) setBase({ ...base, startAt: null, dueAt: null, allDay: false, reminderMinutes: null });
+    if (dateToken) writeText(removeQuickAddToken(text, dateToken));
+  };
   const datePicker = (trigger: (props: Parameters<Parameters<typeof Popover>[0]['trigger']>[0]) => preact.JSX.Element) => (
-    <Popover label="Date and time" align="start" width={400} trigger={trigger}>
-      {(closePanel) => <DatePickerPanel parsed={parsed} onPick={pickDate} onClear={clearDate} close={() => { closePanel(); requestAnimationFrame(() => input.current?.focus()); }} />}
+    <Popover label="Date and time" align="start" width={400} trigger={trigger} sheet panelClass={mobile ? 'entry-picker quick-picker' : undefined}>
+      {(closePanel) => <>
+        {mobile && <header><h3>Date and time</h3><button type="button" role="menuitem" class="quick-picker-done" onClick={closePanel}>Done</button></header>}
+        <DatePickerPanel mobile={mobile} parsed={preview} onPick={pickDate} onClear={clearDate} close={() => { closePanel(); requestAnimationFrame(() => input.current?.focus()); }} />
+      </>}
     </Popover>
   );
   const openDetails = () => {
-    const details = { ...quickAddDraft.value, ...(parsed.title ? parsedToDraft(parsed, { createMissingCategory: false }) : {}) };
+    const details = mobile ? fields(false) : parsed.title ? fields(false) : draft;
     close();
-    newTask(details, quickAddInboxId.value ?? undefined, { seed: text, draft: details });
+    newTask(details, quickAddInboxId.value ?? undefined, { seed: text, draft: details, newCategoryName: mobile ? parsed.newCategoryName ?? undefined : undefined });
   };
 
-  return <Dialog open onClose={onDialogClose} title="Add task" description="Type a task with a date, category or priority." size="lg" className="quick-add-dialog h-[380px] max-h-[min(88dvh,380px)] max-w-[680px] rounded-2xl backdrop:bg-[#0c1413]/70">
+  type Field = HTMLInputElement | HTMLTextAreaElement;
+  type FieldEvent = { currentTarget: Field };
+  const inputProps = {
+    ref: (node: Field | null) => { input.current = node; },
+    id: 'quick-add-input',
+    name: 'quick-add',
+    class: 'field h-[54px] rounded-xl border-accent px-4 text-[17px]',
+    placeholder: 'e.g. Review budget Friday 2pm #work !high @me…',
+    'aria-autocomplete': 'list' as const,
+    'aria-controls': 'quick-add-suggestions',
+    'aria-activedescendant': suggestions && active >= 0 ? `quick-add-option-${active}` : undefined,
+    'aria-describedby': typing ? 'quick-add-format' : undefined,
+    value: text,
+    onInput: (event: FieldEvent) => {
+      setText(event.currentTarget.value);
+      setError('');
+      syncCaret(event.currentTarget);
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      onKeyDown(event);
+      if (mobile && event.key === 'Enter' && !event.defaultPrevented) submit(event);
+    },
+    onKeyUp: (event: FieldEvent & KeyboardEvent) => {
+      if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(event.key)) syncCaret(event.currentTarget);
+    },
+    onClick: (event: FieldEvent) => syncCaret(event.currentTarget),
+    onFocus: (event: FieldEvent) => { setFocused(true); syncCaret(event.currentTarget); },
+    onBlur: () => setFocused(false),
+  };
+  const inherited = [
+    { kind: 'category', label: ctx.categories.find((c) => c.id === base.categoryId)?.name },
+    { kind: 'priority', label: base.priority && PRIORITY_LABEL[base.priority] },
+    { kind: 'assignee', label: ctx.members.find((m) => m.id === base.assigneeId)?.name },
+  ] as const;
+  const clearBase = (kind: QuickAddToken['kind']) => {
+    const next = { ...base };
+    if (kind === 'category') delete next.categoryId;
+    if (kind === 'priority') delete next.priority;
+    if (kind === 'assignee') delete next.assigneeId;
+    setBase(next);
+  };
+  return <Dialog open onClose={onDialogClose} title="Add task" description={mobile ? "Type a title, date and priority." : "Type a task with a date, category or priority."} size="lg" className="quick-add-dialog h-[380px] max-h-[min(88dvh,380px)] max-w-[680px] rounded-2xl backdrop:bg-[#0c1413]/70">
     <form id="quick-add" onSubmit={submit} class="flex h-full min-h-0 flex-col" autocomplete="off">
       <div class="flex-1 px-6 pt-5">
         <label for="quick-add-input" class="sr-only">Task</label>
         <div class="relative">
-          <input
-            ref={input}
-            id="quick-add-input"
-            name="quick-add"
-            class="field h-[54px] rounded-xl border-accent px-4 text-[17px]"
-            placeholder="e.g. Review budget Friday 2pm #work !high @me…"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={suggestions ? 'true' : 'false'}
-            aria-controls="quick-add-suggestions"
-            aria-activedescendant={suggestions && active >= 0 ? `quick-add-option-${active}` : undefined}
-            aria-describedby={typing ? 'quick-add-format' : undefined}
-            value={text}
-            onInput={(e) => { setText(e.currentTarget.value); syncCaret(e.currentTarget); }}
-            onKeyDown={onKeyDown}
-            onKeyUp={(e) => { if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) syncCaret(e.currentTarget); }}
-            onClick={(e) => syncCaret(e.currentTarget)}
-            onFocus={(e) => { setFocused(true); syncCaret(e.currentTarget); }}
-            onBlur={() => setFocused(false)}
-          />
+          {mobile ? <textarea {...inputProps} /> : <input {...inputProps} role="combobox" aria-expanded={!!suggestions} />}
           {suggestions && <div id="quick-add-suggestions" role="listbox" aria-label={SUGGESTION_LABEL[suggestions.kind]} class="absolute top-[60px] left-0 z-20 max-h-[132px] w-[300px] overflow-y-auto rounded-xl border border-divider bg-elevated p-1 shadow-float">
             {suggestions.options.map((option, index) => (
               // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection is handled on the combobox input (arrows, Enter, Tab).
@@ -333,41 +392,54 @@ function QuickAddDialog() {
           </div>}
         </div>
         {/* Syntax reminder under the field once typing starts (the placeholder covers the empty state). Space is reserved so nothing shifts. */}
-        <p id="quick-add-format" class={`mt-2 h-4 text-xs leading-4 text-mute transition-opacity duration-150 ${typing ? 'opacity-100' : 'opacity-0'}`} aria-hidden={typing ? undefined : 'true'}>
+        {!mobile && <p id="quick-add-format" class={`mt-2 h-4 text-xs leading-4 text-mute transition-opacity duration-150 ${typing ? 'opacity-100' : 'opacity-0'}`} aria-hidden={typing ? undefined : 'true'}>
           Add <span class="text-secondary">Friday 2pm</span> · <span class="text-secondary">#category</span> · <span class="text-secondary">!high</span>, <span class="text-secondary">!medium</span>, <span class="text-secondary">!low</span> · <span class="text-secondary">@person</span>
-        </p>
+        </p>}
         <div class="mt-3" aria-live="polite">
-          {parsed.title && <p class="text-lg font-bold leading-6 text-ink">{parsed.title}</p>}
-          <p class="mt-1 text-[13px] text-secondary">{chips.length ? 'Edit or remove any detected detail' : typing ? 'Details you add will appear here' : 'Add a date, #category, !priority or @person as you type'}</p>
-          <div class="mt-3 flex flex-wrap gap-2">
+          {mobile && <strong>Check the detected details</strong>}
+          {parsed.title && <p class={mobile ? "sr-only" : "text-lg font-bold leading-6 text-ink"}>{parsed.title}</p>}
+          {!mobile && <p class="mt-1 text-[13px] text-secondary">{chips.length ? 'Edit or remove any detected detail' : typing ? 'Details you add will appear here' : 'Add a date, #category, !priority or @person as you type'}</p>}
+          <div class="mt-3 flex flex-wrap gap-2 entry-chips">
             {/* The date control stays mounted whether or not a date is detected, so its picker survives picking a day. */}
-            {datePicker((props) => dateToken
+            {datePicker((props) => visibleDate
               ? <div class="inline-flex h-[34px] items-center rounded-[9px] border border-accent-soft bg-accent-soft pr-3 text-[13px] font-semibold text-accent">
-                  <button type="button" {...props} aria-label={`Date: ${chipLabel(dateToken, parsed)}. Change date or time`} class="inline-flex h-full items-center gap-1.5 rounded-[9px] pr-2 pl-4 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"><Icon name="calendar" size={14} />{chipLabel(dateToken, parsed)}</button>
-                  <button type="button" aria-label={`Remove date: ${chipLabel(dateToken, parsed)}`} class="inline-flex h-5 items-center justify-center rounded-sm px-1 text-accent hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { clearDate(); input.current?.focus(); }}>×</button>
+                  <button type="button" {...props} aria-label={`Date: ${chipLabel(visibleDate, preview)}. Change date or time`} class="inline-flex h-full items-center gap-1.5 rounded-[9px] pr-2 pl-4 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"><Icon name="calendar" size={14} />{chipLabel(visibleDate, preview)}</button>
+                  <button type="button" aria-label={`Remove date: ${chipLabel(visibleDate, preview)}`} class="inline-flex h-5 items-center justify-center rounded-sm px-1 text-accent hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { clearDate(); input.current?.focus(); }}>×</button>
                 </div>
               : <button type="button" {...props} aria-label="Date, pick a day and time" class="inline-flex h-[34px] items-center gap-1.5 rounded-[9px] border border-dashed border-divider px-4 text-[13px] text-mute transition-colors hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-ring"><Icon name="calendar" size={14} />+ Date</button>)}
             {chips.some((token) => token.kind !== 'date') && <ul class="flex flex-wrap gap-2" aria-label="Detected details">
               {chips.filter((token) => token.kind !== 'date').map((token) => {
                 const label = chipLabel(token, parsed);
                 return <li key={`${token.kind}-${token.start}`} class="inline-flex h-[34px] items-center gap-2 rounded-[9px] border border-accent-soft bg-accent-soft px-5 text-[13px] font-semibold text-accent">
-                  {label}
-                  <button type="button" aria-label={`Remove ${token.kind}: ${label}`} class="-mx-1 inline-flex h-5 items-center justify-center rounded-sm px-1 text-accent hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { const next = removeQuickAddToken(text, token); setText(next); setCaret(next.length); input.current?.focus(); }}>×</button>
+                  {mobile ? <button type="button" aria-label={`Edit ${token.kind}: ${label}`} onClick={() => {
+                    input.current?.focus();
+                    input.current?.setSelectionRange(token.start, token.end);
+                  }}>{label}</button> : label}
+                  <button type="button" aria-label={`Remove ${token.kind}: ${label}`} class="-mx-1 inline-flex h-5 items-center justify-center rounded-sm px-1 text-accent hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { if (mobile) clearBase(token.kind); const next = removeQuickAddToken(text, token); setText(next); setCaret(next.length); input.current?.focus(); }}>×</button>
                 </li>;
               })}
             </ul>}
             {/* Format hints stay visible for every detail not yet detected, so the syntax is never hidden by typing. */}
-            {HINTS.filter((hint) => hint.kind !== 'date' && !chips.some((token) => token.kind === hint.kind)).map((hint) => (
+            {mobile && inherited.map(({ kind, label }) => label && !chips.some((t) => t.kind === kind) &&
+              <div key={kind} class="entry-inherited">
+                <button type="button" aria-label={`Edit ${kind}: ${label}`} onClick={() => insertHint(HINTS.find((h) => h.kind === kind)?.insert ?? '')}>{label}</button>
+                <button type="button" aria-label={`Remove ${kind}: ${label}`} onClick={() => clearBase(kind)}>×</button>
+              </div>)}
+            {!mobile && HINTS.filter((hint) => hint.kind !== 'date' && !chips.some((token) => token.kind === hint.kind)).map((hint) => (
               <button key={hint.kind} type="button" title={hint.example} aria-label={`${hint.label}, for example ${hint.example}`} class="inline-flex h-[34px] items-center rounded-[9px] border border-dashed border-divider px-4 text-[13px] text-mute transition-colors hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-ring" onClick={() => insertHint(hint.insert)}>
                 + {hint.label}
               </button>
             ))}
           </div>
         </div>
+        {mobile && <details id="quick-add-format"><summary>How quick entry works ›</summary>
+          <p>Try Friday 2pm, #category, !high, !medium, !low or @me. Tap a detail to edit it or × to remove it.</p>
+        </details>}
       </div>
+      {error && <p role="alert" class="text-danger">{error}</p>}
       <div class="flex h-[86px] shrink-0 items-center gap-2.5 border-t border-divider px-6">
         <span class="mr-auto hidden text-[13px] text-secondary sm:inline">Enter to create</span>
-        <Button type="button" class="h-[42px] rounded-[9px] px-5" onClick={close}>Cancel</Button>
+        {!mobile && <Button type="button" class="h-[42px] rounded-[9px] px-5" onClick={close}>Cancel</Button>}
         <Button type="button" class="h-[42px] rounded-[9px] px-6" onClick={openDetails}>Add details</Button>
         <Button variant="primary" type="submit" class="h-[42px] rounded-[9px] px-[34px]" disabled={!parsed.title.trim()}>Create task</Button>
       </div>
