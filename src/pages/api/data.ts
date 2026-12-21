@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { validCalendarSource } from '../../lib/calendar';
 import { requireUser } from '../../server/auth';
 import { error, json, readJson, sameOrigin } from '../../server/http';
 import { LIMITS, softRateLimit, tooManyRequests } from '../../server/ratelimit';
@@ -37,7 +38,14 @@ export const POST: APIRoute = async (ctx) => {
   if (wait) return tooManyRequests(wait);
   const changes = validateChanges(await readJson<ChangeSet>(ctx));
   if (typeof changes === 'string') return error(400, changes);
-  const result = await saveChangesDetailed(user.id, changes);
+  if (changes.upserts.some((t) => typeof t.source === 'string' && t.source.startsWith('calendar:') && !validCalendarSource(t.source))) return error(400, 'Invalid calendar source.');
+  let result: Awaited<ReturnType<typeof saveChangesDetailed>>;
+  try { result = await saveChangesDetailed(user.id, changes); }
+  catch (err) {
+    // The unique source index arbitrates concurrent creates from different devices.
+    if (!(err instanceof Error) || !err.message.includes('UNIQUE constraint failed: tasks.user_id, tasks.source')) throw err;
+    result = await saveChangesDetailed(user.id, changes);
+  }
   if (result.error) return error(413, result.error);
   return json({ ok: true, version: result.version, bumped: result.bumped, conflicts: result.conflicts, gone: result.gone });
 };

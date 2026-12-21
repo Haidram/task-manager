@@ -119,6 +119,12 @@ Users can delete their account and all server-side data from Profile → Delete 
 
 Changing `ENCRYPTION_KEY` later makes stored mailbox tokens unreadable, so everyone would need to reconnect.
 
+### Calendar integrations
+
+Google Calendar and Outlook Calendar reuse connected mail accounts. In Settings → Integrations, select **Authorize Calendar**, then enable Calendar synchronization independently of Email. Calendar events are read-only and cached in the browser; **Create Task** opens the existing editable form.
+
+See [CALENDAR-INTEGRATION.md](CALENDAR-INTEGRATION.md) for OAuth console configuration, architecture, limits, measured resource costs, capacity assumptions and deployment steps. Migration `0008_calendar.sql` adds integration settings and a unique calendar-source index; it does not store events.
+
 ### Code layout
 
 - `src/server/` — auth and sessions, OAuth (arctic), D1 access, token encryption, Gmail/Outlook sync

@@ -9,6 +9,7 @@ import { SELF_ID } from './types';
 import { idbDelete, idbGet, idbPut } from './idb';
 import { buildUploads, collectChanges, type Known, type Meta, mergeRemote, metaOf, pruneBookkeeping, type Remote, snapshot } from './outbox';
 import { signOut as baseSignOut, LAST_USER_KEY, LEGACY_STATE_KEY, type SessionUser, stateKey } from './session';
+import { invalidateCalendar, initCalendarPrivacy } from './calendar-privacy';
 
 export { fetchMe } from './session';
 
@@ -135,6 +136,7 @@ class SyncError extends Error {
 }
 
 function toLogin() {
+  invalidateCalendar();
   window.location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
 }
 
@@ -248,6 +250,7 @@ async function pullNow() {
   if (cursor == null) return fullSync();
   const res = await request<ServerChanges>(`/api/data?since=${cursor}`);
   if (res.user.id !== currentUser.id) {
+    invalidateCalendar();
     // Signed in as someone else since this copy was saved: start over with the right account.
     writeLastUser(res.user);
     window.location.reload();
@@ -452,6 +455,7 @@ function connect(user: SessionUser) {
  * from the server. Returns false when the user isn't signed in. One request when nothing changed elsewhere.
  */
 export async function startApp(): Promise<boolean> {
+  initCalendarPrivacy();
   const last = readLastUser();
   if (last) {
     const r = await readLocal(last.id);
@@ -676,6 +680,10 @@ function buildTask(draft: AppState, input: TaskInput): Task {
 }
 
 export function createTask(input: TaskInput, opts: { silent?: boolean; toastLabel?: string } = {}): Task {
+  if (input.source?.startsWith('calendar:')) {
+    const linked = state.value.tasks.find((t) => t.source === input.source);
+    if (linked) { toast('This event already has a linked task. Check Tasks or Trash.'); return linked; }
+  }
   let created: Task | null = null;
   commit(opts.silent ? null : opts.toastLabel ?? `Created “${truncate(input.title)}”`, (d) => {
     created = buildTask(d, input);
@@ -751,6 +759,7 @@ function finishTask(d: AppState, t: Task) {
       id: uid(),
       // Links every instance of a recurring task, for occurrence history.
       seriesId: t.seriesId ?? t.id,
+      source: t.source?.startsWith('calendar:') ? null : t.source,
       seq: d.seq,
       status: 'todo',
       dueAt: nextDue,

@@ -1,3 +1,4 @@
+import { invalidateCalendar } from './calendar-privacy';
 /** The signed-in user, as returned by the server. */
 export interface SessionUser {
   id: string;
@@ -27,12 +28,13 @@ export function userScopedKey(prefix: string): string | null {
 /** Returns the signed-in user, or null when not signed in. */
 export async function fetchMe(): Promise<SessionUser | null> {
   const res = await fetch('/api/me', { credentials: 'same-origin', headers: { accept: 'application/json' } });
-  if (res.status === 401) return null;
+  if (res.status === 401) { invalidateCalendar(); return null; }
   if (!res.ok) throw new Error(`Could not check your session (${res.status}).`);
   return ((await res.json()) as { user: SessionUser }).user;
 }
 
 export async function signOut() {
+  invalidateCalendar();
   try {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
   } finally {

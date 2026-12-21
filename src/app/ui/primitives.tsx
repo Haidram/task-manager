@@ -246,6 +246,7 @@ export function Popover({
   kind = 'menu',
   panelClass,
   sheet = false,
+  sheetQuery = MOBILE_QUERY,
 }: {
   trigger: (props: { onClick: () => void; 'aria-expanded': boolean; 'aria-haspopup': 'menu' | 'dialog'; ref: (el: HTMLElement | null) => void }) => JSX.Element;
   children: (close: () => void) => ComponentChildren;
@@ -261,9 +262,10 @@ export function Popover({
   panelClass?: string;
   /** On small phones (< 640px), open as a bottom sheet over a dimmed backdrop instead of an anchored panel. */
   sheet?: boolean;
+  sheetQuery?: string;
 }) {
   const dialog = kind === 'dialog';
-  const small = useMedia(MOBILE_QUERY);
+  const small = useMedia(sheetQuery);
   const asSheet = sheet && small;
   const popId = useId();
   /** The popover this one was opened from, if any: its outside-click and Escape handling defer to this one. */
@@ -338,6 +340,8 @@ export function Popover({
   useLayoutEffect(() => {
     if (!open) return;
     place();
+    const observer = panelClass?.includes("cal-panel") && dialog && panel.current ? new ResizeObserver(place) : null;
+    if (panel.current) observer?.observe(panel.current);
     focused.current = false;
     if (!parentId.current) {
       if (activeTop && activeTop.id !== popId) activeTop.close();
@@ -372,6 +376,7 @@ export function Popover({
     window.addEventListener('resize', onScroll);
     document.addEventListener('scroll', onScroll, true);
     return () => {
+      observer?.disconnect();
       if (activeTop?.id === popId) activeTop = null;
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey, true);

@@ -1,11 +1,15 @@
 import { signal } from '@preact/signals';
 import { userScopedKey } from './session';
 import { toast } from './store';
+import { calendarUser, invalidateCalendar, verifyCalendarUser } from './calendar-privacy';
 
 export type MailProvider = 'google' | 'microsoft';
 export type ItemStatus = 'new' | 'converted' | 'archived';
 
 export interface MailAccount {
+  emailEnabled: boolean;
+  calendarEnabled: boolean;
+  calendarAuthorized: boolean;
   id: string;
   provider: MailProvider;
   email: string;
@@ -63,6 +67,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers: { accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers },
   });
   if (res.status === 401) {
+    invalidateCalendar();
     window.location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
     throw new Error('Signed out.');
   }
@@ -77,10 +82,13 @@ export function connectUrl(provider: MailProvider, next = '/app/inbox'): string 
 
 export async function loadAccounts() {
   try {
-    const data = await api<{ accounts: MailAccount[]; available: Record<MailProvider, boolean> }>('/api/integrations');
+    const data = await api<{ user: { id: string }; accounts: MailAccount[]; available: Record<MailProvider, boolean> }>('/api/integrations');
+    if (data.user?.id) verifyCalendarUser(data.user.id);
+    else calendarUser.value = null;
     accounts.value = data.accounts;
     available.value = data.available;
   } catch (err) {
+    calendarUser.value = null;
     inboxError.value = err instanceof Error ? err.message : 'Could not load mailboxes.';
   } finally {
     accountsLoaded.value = true;
@@ -213,8 +221,16 @@ export async function updateFilter(id: string, filterMode: 'starred' | 'label', 
 export async function disconnect(id: string) {
   const acc = accounts.value.find((a) => a.id === id);
   await api(`/api/integrations/${id}`, { method: 'DELETE' });
+  invalidateCalendar(calendarUser.value ?? undefined, id);
   accounts.value = accounts.value.filter((a) => a.id !== id);
   items.value = items.value.filter((i) => i.accountId !== id);
   toast(acc ? `Disconnected ${acc.email}` : 'Mailbox disconnected');
   await loadInbox('new');
 }
+
+export async function updateSyncSettings(id: string, settings: { emailEnabled?: boolean; calendarEnabled?: boolean }) {
+  const res = await api<{ account: MailAccount }>(`/api/integrations/${id}`, { method: 'PATCH', body: JSON.stringify(settings) });
+  accounts.value = accounts.value.map((a) => a.id === id ? res.account : a);
+  if (settings.calendarEnabled === false) invalidateCalendar(calendarUser.value ?? undefined, id);
+}
+export const calendarConnectUrl = (a: MailAccount) => `/api/oauth/${a.provider}/start?purpose=calendar&account=${encodeURIComponent(a.id)}&next=/app/settings`;

@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 
-const updated = 'December 15, 2026';
+const updated = 'December 21, 2026';
 ---
 
 <Base title="Privacy Policy · Task Manager" description="How Task Manager collects, uses and deletes your data, including data from Google and Microsoft.">
@@ -36,6 +36,12 @@ const updated = 'December 15, 2026';
       </ul>
 
       <h2>Your tasks</h2>
+      <p>
+        Optional Google Calendar and Outlook Calendar access is read-only. We fetch events for the date range you view. Event titles, short descriptions, dates, time zones and source identifiers are cached in your browser's local storage, with a 15-minute freshness window, a seven-day retention limit and a 2 MB size limit. Ordinary calendar events are not stored in our database. OAuth credentials stay encrypted on our servers.
+      </p>
+      <p>
+        Signing out, detected session expiration, changing accounts or disconnecting an integration clears the relevant calendar cache, including other open tabs. Expired entries are removed when the app next accesses browser storage; a closed browser cannot run cleanup. Creating a task from an event saves the details you choose and its source reference to your account. The task and external event then remain independent.
+      </p>
       <p>
         Tasks, subtasks, categories, notifications and settings are saved to your account on our servers so they sync across your devices. Only you can see your tasks.
       </p>

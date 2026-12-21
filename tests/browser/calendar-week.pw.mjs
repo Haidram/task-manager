@@ -86,7 +86,7 @@ test('week grid: select a range, move, resize, undo and keyboard focus', async (
   await expect(page.getByRole('dialog', { name: /Standup|Edit task/ })).toBeVisible();
 });
 
-test('week grid adapts: three days below 1100px, Day view below 768px', async ({ page }) => {
+test('week grid adapts: three days below 1100px, mobile week below 768px', async ({ page }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto(`/app/calendar?view=week&date=${WEEK}`);
@@ -98,8 +98,8 @@ test('week grid adapts: three days below 1100px, Day view below 768px', async ({
   expect(colW).toBeLessThan((width - 74) / 3 + 2);
 
   await page.setViewportSize({ width: 700, height: 800 });
-  await expect(page.locator('[data-day]')).toHaveCount(1);
-  await expect(page.getByRole('radio', { name: 'Day' }).or(page.getByRole('button', { name: 'Day', pressed: true }))).toBeVisible();
+  await expect(page.locator('[data-mobile-calendar][data-view="week"]')).toBeVisible();
+  await expect(page.locator('[data-date]')).toHaveCount(7);
 });
 
 test('tasks dragged from the Unscheduled drawer are scheduled where they drop', async ({ page }) => {

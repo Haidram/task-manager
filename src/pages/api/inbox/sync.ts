@@ -4,6 +4,7 @@ import { db, now } from '../../../server/db';
 import { error, json, readJson, sameOrigin } from '../../../server/http';
 import { LIMITS, rateLimit, tooManyRequests } from '../../../server/ratelimit';
 import { type AccountRow, Budget, syncAccount } from '../../../server/mail';
+import { ACCOUNT_SELECT } from '../../../server/accounts';
 
 export const prerender = false;
 
@@ -22,8 +23,8 @@ export const POST: APIRoute = async (ctx) => {
   if (wait) return tooManyRequests(wait);
   const body = await readJson<{ force?: boolean }>(ctx);
   const d = await db();
-  const rows = await d.prepare('SELECT * FROM mail_accounts WHERE user_id = ?').bind(user.id).all<AccountRow>();
-  const due = rows.results.filter((a) => body?.force || !a.last_sync_at || now() - a.last_sync_at > MIN_INTERVAL_MS);
+  const rows = await d.prepare(`${ACCOUNT_SELECT} WHERE a.user_id = ?`).bind(user.id).all<AccountRow>();
+  const due = rows.results.filter((a) => a.email_enabled !== 0 && (body?.force || !a.last_sync_at || now() - a.last_sync_at > MIN_INTERVAL_MS));
   const budget = new Budget();
   const results: { id: string; email: string; added: number; error: string | null; more: boolean }[] = [];
   for (const a of due) results.push({ id: a.id, email: a.email, ...(await syncAccount(a, ctx.url.origin, budget)) });

@@ -1,4 +1,6 @@
+import { EntryMark, Warning } from './CalendarEntry';
 import type { ComponentChildren } from 'preact';
+import { calendarColor, calendarLabel, eventOf } from '../lib/calendar-view';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { MINUTE, formatHour, formatTime, formatWeekday, isSameDay } from '../lib/dates';
 import { categoriesById } from '../lib/store';
@@ -24,7 +26,7 @@ import { categoryColorVar, px } from '../ui/primitives';
 
 const GUTTER = 74;
 const HEADER_H = 44;
-const BLOCK_INSET = 5;
+const BLOCK_INSET = 4;
 /** Pointer travel before a press becomes a drag. */
 const DRAG_SLOP = 4;
 /** Touch needs a long press before a block moves, so the grid can still be scrolled by touch. */
@@ -47,6 +49,7 @@ export interface TimeGridProps {
   visibleDays?: number;
   /** IANA zone shown in the corner. Defaults to the browser's. */
   timeZone?: string;
+  onPickDay: (day:number)=>void;
   onOpen: (task: Task) => void;
   onMove: (task: Task, start: number) => void;
   onResize: (task: Task, end: number) => void;
@@ -363,9 +366,9 @@ export function TimeGrid(props: TimeGridProps) {
               </div>
               {days.map((d, i) => (
                 <div key={d} class={`flex min-w-0 items-center border-l border-divider px-3 text-sm font-semibold tabular-nums ${i === todayIndex ? 'text-accent' : 'text-secondary'}`} style={{ scrollSnapAlign: narrow ? 'start' : undefined }}>
-                  <span class="truncate">
+                  <button type="button" class="h-full w-full truncate text-left hover:underline" onClick={()=>props.onPickDay(d)}>
                     {formatWeekday(d, days.length === 1 ? 'long' : 'short')} {new Date(d).getDate()}
-                  </span>
+                  </button>
                   {i === todayIndex && <span class="sr-only">, today</span>}
                 </div>
               ))}
@@ -454,7 +457,7 @@ export function TimeGrid(props: TimeGridProps) {
                         wide={days.length === 1}
                         flash={flashId === b.task.id}
                         tabIndex={tabStop === b.task.id ? 0 : -1}
-                        onPointerDown={(e) => startMove(e, b, day)}
+                        onPointerDown={(e) => { if (!eventOf(b.task)) startMove(e, b, day); }}
                         onResizeStart={(e) => startResize(e, b, day)}
                         onFocus={() => setFocusId(b.task.id)}
                         onKeyDown={(e) => onBlockKey(e, col, row)}
@@ -504,7 +507,7 @@ function blockStyle(top: number, height: number, lane: number, lanes: number, co
     left: `calc(${BLOCK_INSET}px + (100% - ${BLOCK_INSET * 2}px) * ${lane / lanes})`,
     width: `calc((100% - ${BLOCK_INSET * 2}px) / ${lanes} - ${gap}px)`,
     borderLeftColor: color,
-    backgroundColor: `color-mix(in srgb, ${color} 15%, var(--elevated))`,
+    backgroundColor: `color-mix(in srgb, ${color} 10%, var(--elevated))`,
   };
 }
 
@@ -527,41 +530,22 @@ interface EventBlockProps {
 
 function EventBlock({ block, top, height, dimmed, wide: wideProp, flash, tabIndex, onPointerDown, onResizeStart, onFocus, onKeyDown, onClick }: EventBlockProps) {
   const { task, start, end, lane, lanes } = block;
-  const category = categoriesById.value.get(task.categoryId ?? '');
-  const color = categoryColorVar(category);
-  const h = Math.max(16, height - 2);
-  // Side-by-side overlaps are too narrow for the row layout.
-  const wide = wideProp && lanes === 1;
-  const showTime = wide || h >= 35;
-  const oneLine = h <= 24;
-  // Title lines that fit: the wide layout has a 20px line and the time beside it; otherwise 16px lines above the time.
-  const lines = oneLine ? 1 : wide ? Math.max(1, Math.floor((h - 8) / 20)) : Math.max(1, Math.floor((h - 8 - (showTime ? 15 : 0)) / 16));
-  const done = isDone(task);
-  const layout = wide ? `flex-row justify-between gap-3 pr-3 ${oneLine ? 'items-center' : 'items-start py-1'}` : `flex-col pr-1.5 ${oneLine ? 'justify-center' : 'py-1'}`;
-  return (
-    <button
-      type="button"
-      data-block={task.id}
-      tabIndex={tabIndex}
-      aria-label={`${task.title}, ${formatWeekday(start, 'long')} ${rangeLabel(start, end)}${category ? `, ${category.name}` : ''}${done ? ', done' : ''}`}
-      title={`${task.title} · ${rangeLabel(start, end)}`}
-      class={`absolute z-[5] flex cursor-grab overflow-hidden rounded-[6px] border-l-[3px] pl-2 text-left transition-[opacity,box-shadow] select-none hover:z-20 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:cursor-grabbing ${layout} ${dimmed ? 'opacity-40' : ''} ${done ? 'opacity-60' : ''} ${flash ? 'z-20 ring-2 ring-accent' : ''}`}
-      style={blockStyle(top, height, lane, lanes, color)}
-      onPointerDown={onPointerDown}
-      onFocus={onFocus}
-      onKeyDown={onKeyDown}
-      onClick={onClick}
-    >
-      <span
-        class={`min-w-0 font-semibold text-ink ${wide ? `text-sm ${oneLine ? 'leading-4' : 'leading-5'}` : 'text-xs leading-4'} ${oneLine ? 'truncate' : 'overflow-hidden'} ${done ? 'line-through' : ''}`}
-        style={oneLine ? undefined : { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines }}
-      >
-        {task.title}
-      </span>
-      {showTime && (wide ? <span class={`shrink-0 text-xs whitespace-nowrap text-secondary tabular-nums ${oneLine ? 'leading-4' : 'leading-5'}`}>{rangeLabel(start, end)}</span> : <span class="text-[11px] leading-[15px] text-secondary tabular-nums">{formatTime(start)}</span>)}
-      <span aria-hidden="true" class="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize touch-none" onPointerDown={onResizeStart} />
+  const color=calendarColor(task);
+  const tall=height>=34;
+  const label=calendarLabel(task);
+  const done=isDone(task);
+  return <div style={blockStyle(top,height,lane,lanes,color)} class={`absolute z-[5] overflow-hidden rounded-[6px] border-l-[3px] select-none hover:z-20 focus-within:z-20 focus-within:ring-2 focus-within:ring-accent ${dimmed?'opacity-40':''} ${done?'opacity-60':''} ${flash?'z-20 ring-2 ring-accent':''}`}>
+    <span class="absolute left-1 top-0 z-10 flex min-h-4 items-center"><EntryMark task={task}/></span>
+    <button type="button" data-block={task.id} tabIndex={tabIndex}
+    aria-label={`${task.title}, ${formatWeekday(start,'long')} ${rangeLabel(start,end)}, ${label}${done?', done':''}`}
+    title={`${label} · ${task.title} · ${rangeLabel(start,end)}`}
+    class={`flex h-full w-full min-w-0 flex-col pl-6 pr-1 text-left ${flash?'ring-accent ':''}${eventOf(task)?'cursor-pointer':'cursor-grab active:cursor-grabbing'}`}
+    onPointerDown={onPointerDown} onFocus={onFocus} onKeyDown={onKeyDown} onClick={onClick}>
+    {tall&&<span class="flex w-full justify-between gap-1 text-[11px] leading-[14px] text-secondary"><span class="truncate">{label}</span><span class="shrink-0">{wideProp&&lanes===1?rangeLabel(start,end):formatTime(start)}</span></span>}
+    <span class={`w-full text-xs leading-4 font-semibold text-ink [overflow-wrap:anywhere] ${!tall?'truncate ':''}${done?'line-through':''}`}><Warning task={task}/>{!tall&&<span class="text-[10px] text-secondary">{label} · </span>}{task.title}</span>
+    {!eventOf(task)&&<span aria-hidden="true" class="absolute inset-x-0 bottom-0 h-1 cursor-ns-resize touch-none" onPointerDown={onResizeStart}/>}
     </button>
-  );
+  </div>
 }
 
 function GhostBlock({ top, height, title, label, color = 'var(--accent)' }: { top: number; height: number; title: string; label: string; color?: string }) {

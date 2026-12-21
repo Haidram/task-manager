@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { calendarConnectUrl, updateSyncSettings } from '../lib/inbox';
 import { timeAgo } from '../lib/dates';
 import { accounts, accountsLoaded, available, connectUrl, disconnect, loadAccounts, type MailAccount, PROVIDER_LABEL, syncInbox, syncing, updateFilter } from '../lib/inbox';
 import { toast } from '../lib/store';
@@ -6,6 +7,8 @@ import { Icon } from '../ui/icons';
 import { Button, buttonClass, ConfirmDialog, Skeleton } from '../ui/primitives';
 
 const CONNECT_ERRORS: Record<string, string> = {
+  calendar_permission: 'Calendar permissions were not granted. Authorize Calendar again and approve read-only access.',
+  account_mismatch: 'Choose the same account as the connected mailbox when authorizing Calendar.',
   denied: 'Connection was cancelled. Try again and approve access.',
   mail_permission: 'Mail access wasn’t granted. Reconnect and keep the “Read your email” permission ticked.',
   no_refresh: 'The provider didn’t return offline access. Remove the app from your account’s connected apps, then connect again.',
@@ -132,6 +135,19 @@ function AccountCard({ account }: { account: MailAccount }) {
           {account.lastError}
         </p>
       )}
+      <fieldset class="mt-4 flex flex-wrap items-center gap-4 text-sm">
+        <legend class="sr-only">Synchronization for {account.email}</legend>
+        <label class="flex items-center gap-2"><input type="checkbox" checked={account.emailEnabled !== false} disabled={saving} onChange={async (e) => {
+          const emailEnabled = e.currentTarget.checked; setSaving(true);
+          try { await updateSyncSettings(account.id, { emailEnabled }); } catch (err) { toast(String(err), { kind: 'error' }); } finally { setSaving(false); }
+        }} />Email synchronization</label>
+        <label class="flex items-center gap-2"><input type="checkbox" checked={account.calendarEnabled} disabled={saving || !account.calendarAuthorized} onChange={async (e) => {
+          const calendarEnabled = e.currentTarget.checked; setSaving(true);
+          try { await updateSyncSettings(account.id, { calendarEnabled }); } catch (err) { toast(String(err), { kind: 'error' }); } finally { setSaving(false); }
+        }} />Calendar synchronization</label>
+        <a href={calendarConnectUrl(account)} class={buttonClass('secondary', 'sm')}>{account.calendarAuthorized ? 'Reauthorize Calendar' : 'Authorize Calendar'}</a>
+      </fieldset>
+      <p class="mt-2 text-xs text-secondary">Calendar events stay in this browser for up to seven days. External calendars are read-only.</p>
       <form class="mt-4 flex flex-wrap items-end gap-3 border-t border-divider pt-4" onSubmit={save} autocomplete="off">
         <fieldset class="flex flex-wrap gap-4 text-sm">
           <legend class="label">Import</legend>

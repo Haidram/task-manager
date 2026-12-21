@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { fetchMe, LAST_USER_KEY } from './lib/session';
+import { invalidateCalendar } from './lib/calendar-privacy';
 import { Button, buttonClass } from './ui/primitives';
 
 const ERRORS: Record<string, string> = {
@@ -28,6 +29,7 @@ export default function Login() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    invalidateCalendar();
     // Whoever signs in next, the app checks with the server before opening a local copy.
     try {
       localStorage.removeItem(LAST_USER_KEY);

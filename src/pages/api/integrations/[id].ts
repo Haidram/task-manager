@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { ownedAccount } from '../../../server/accounts';
 import { requireUser } from '../../../server/auth';
 import { decrypt } from '../../../server/crypto';
 import { db } from '../../../server/db';
@@ -10,8 +11,7 @@ export const prerender = false;
 
 async function load(userId: string, id: string | undefined) {
   if (!id) return null;
-  const d = await db();
-  return d.prepare('SELECT * FROM mail_accounts WHERE id = ? AND user_id = ?').bind(id, userId).first<AccountRow>();
+  return ownedAccount(userId, id);
 }
 
 /** Change which messages are imported: starred/flagged, or a label/folder by name. */
@@ -23,7 +23,15 @@ export const PATCH: APIRoute = async (ctx) => {
   if (wait) return tooManyRequests(wait);
   const account = await load(user.id, ctx.params.id);
   if (!account) return error(404, 'Mailbox not found.');
-  const body = await readJson<{ filterMode?: string; filterValue?: string }>(ctx);
+  const body = await readJson<{ filterMode?: string; filterValue?: string; emailEnabled?: boolean; calendarEnabled?: boolean }>(ctx);
+  if (body && ('emailEnabled' in body || 'calendarEnabled' in body)) {
+    if (('emailEnabled' in body && typeof body.emailEnabled !== 'boolean') || ('calendarEnabled' in body && typeof body.calendarEnabled !== 'boolean')) return error(400, 'Invalid sync setting.');
+    if (body.calendarEnabled && !account.calendar_authorized) return error(403, 'Authorize Calendar access first.');
+    const email = body.emailEnabled ?? (account.email_enabled !== 0);
+    const calendar = body.calendarEnabled ?? (account.calendar_enabled === 1);
+    await (await db()).prepare('INSERT INTO integration_settings (account_id, email_enabled, calendar_enabled) VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET email_enabled = excluded.email_enabled, calendar_enabled = excluded.calendar_enabled').bind(account.id, Number(email), Number(calendar)).run();
+    return json({ account: publicAccount({ ...account, email_enabled: Number(email), calendar_enabled: Number(calendar) }) });
+  }
   const mode = body?.filterMode === 'label' ? 'label' : 'starred';
   const value = (body?.filterValue ?? '').trim().slice(0, 100);
   if (mode === 'label' && !value) return error(400, account.provider === 'google' ? 'Enter a Gmail label name.' : 'Enter an Outlook folder name.');

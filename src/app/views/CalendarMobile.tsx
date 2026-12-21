@@ -1,4 +1,7 @@
-import { MonthDays, WeekDays, taskCategory } from '../components/MobileDates';
+import { EntryMark, Warning } from '../components/CalendarEntry';
+import { MonthDays, WeekDays } from '../components/MobileDates';
+import { useCalendarSources } from '../components/CalendarSources';
+import { calendarColor, calendarLabel, eventOf, openCalendarItem } from '../lib/calendar-view';
 import { useRef, useState } from 'preact/hooks';
 import { MobileActionBar } from '../components/MobileChrome';
 import { TaskMenu } from '../components/TaskItems';
@@ -19,13 +22,13 @@ import {
   startOfWeek,
 } from '../lib/dates';
 import { useBackDismiss, useSwipeToDismiss } from '../lib/mobile';
-import { commit, liveTasks, state, truncate } from '../lib/store';
+import { commit, state, truncate } from '../lib/store';
 import { isDone, sortTasks } from '../lib/tasks';
 import { WORK_START_HOUR } from '../lib/time-grid';
 import type { Task } from '../lib/types';
 import { getParam, newTask, openQuickAdd, openTask, setParams } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
-import { Dialog, Segmented, categoryColorVar } from '../ui/primitives';
+import { Dialog, Segmented } from '../ui/primitives';
 
 type View = 'day' | 'week' | 'month';
 
@@ -107,7 +110,8 @@ export function MobileCalendar() {
     else setDay(addMonths(day, dir).getTime());
   };
 
-  const tasks = liveTasks.value;
+  const calendar = useCalendarSources(day, view, s.settings.weekStart);
+  const tasks = calendar.tasks;
   const scheduled = tasks.filter((t) => anchor(t) != null);
   const unscheduled = sortTasks(
     tasks.filter((t) => t.dueAt == null && t.startAt == null && !isDone(t)),
@@ -131,6 +135,7 @@ export function MobileCalendar() {
   return (
     <div data-mobile-calendar data-view={view} class="pb-2">
       <h1 class="sr-only">Calendar</h1>
+      {calendar.controls}
       <Segmented
         label="Calendar view"
         value={view}
@@ -161,7 +166,7 @@ export function MobileCalendar() {
 
       {view === 'month' && (
         <>
-          <MonthDays day={day} weekStart={s.settings.weekStart} byDay={byDay} onPick={setDay} />
+          <MonthDays day={day} weekStart={s.settings.weekStart} byDay={byDay} color={calendarColor} onPick={setDay} />
           <section aria-labelledby="m-cal-day" class="mt-5">
             <div class="mb-3 flex items-center justify-between gap-3">
               <h3 id="m-cal-day" class="text-[19px] font-bold tracking-[-0.02em]">
@@ -181,7 +186,7 @@ export function MobileCalendar() {
 
       {view === 'week' && (
         <>
-          <WeekDays day={day} weekStart={weekStart} byDay={byDay} onPick={setDay} />
+          <WeekDays day={day} weekStart={weekStart} byDay={byDay} color={calendarColor} onPick={setDay} />
           <section aria-labelledby="m-cal-day" class="mt-5">
             <h3 id="m-cal-day" class="mb-3 text-[19px] font-bold tracking-[-0.02em]">
               {formatDayShort(day, 'long')}
@@ -241,30 +246,30 @@ function Agenda({ entries }: { entries: Entry[] }) {
 
 function AgendaRow({ entry }: { entry: Entry }) {
   const { task, start, minutes } = entry;
-  const cat = taskCategory(task);
+
   const done = isDone(task);
   const [clock, period] = minutes == null ? ['All', 'day'] : timeParts(start);
-  const meta = [cat?.name ?? 'No category', minutes == null ? null : durationShort(minutes)].filter(Boolean).join(' · ');
+  const meta = [calendarLabel(task), minutes == null ? null : durationShort(minutes)].filter(Boolean).join(' · ');
   const when = minutes == null ? 'All day' : formatTimeShort(start);
   return (
-    <li class="flex items-center gap-1 rounded-[16px] border border-divider bg-elevated py-1 pr-1.5 pl-4">
+    <li class={done?"cal-entry opacity-60":"cal-entry"} style={{"--entry":calendarColor(task)}}><EntryMark task={task}/>
       <button
         type="button"
         class="flex min-h-[60px] min-w-0 flex-1 items-center gap-3.5 rounded-[12px] py-2 text-left focus-visible:outline-2 focus-visible:outline-ring"
         aria-label={`${task.title}, ${when}, ${meta}${done ? ', done' : ''}`}
-        onClick={() => openTask(task.id)}
+        onClick={() => openCalendarItem(task)}
       >
         <span class="w-[52px] shrink-0 leading-tight tabular-nums" aria-hidden="true">
           <span class="block text-[15px] font-semibold">{clock}</span>
           {period && <span class="block text-[13px] text-secondary">{period}</span>}
         </span>
-        <span class="w-[3px] shrink-0 self-stretch rounded-full" style={{ backgroundColor: categoryColorVar(cat) }} aria-hidden="true" />
+
         <span class="min-w-0 flex-1" aria-hidden="true">
-          <span class={`block text-[16px] leading-snug font-semibold [overflow-wrap:anywhere] ${done ? 'text-mute line-through' : ''}`}>{task.title}</span>
           <span class="mt-0.5 block text-[14px] text-secondary [overflow-wrap:anywhere]">{meta}</span>
+          <span class={`block text-[16px] leading-snug font-semibold [overflow-wrap:anywhere] ${done ? 'text-mute line-through' : ''}`}><Warning task={task}/>{task.title}</span>
         </span>
       </button>
-      <TaskMenu task={task} size="md" sheet triggerClass="size-11 shrink-0" />
+      {!eventOf(task) && <TaskMenu calendar task={task} size="md" sheet triggerClass="size-11 shrink-0" />}
     </li>
   );
 }

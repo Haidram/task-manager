@@ -105,7 +105,7 @@ test('every app page loads without errors', async ({ page }) => {
   await signIn(page);
   for (const [path, heading] of [
     ['/app/inbox', 'Inbox'],
-    ['/app/calendar', 'Calendar'],
+    ['/app/calendar', /\b\d{4}\b/],
     ['/app/tasks?view=kanban', 'Tasks'],
     ['/app/insights', 'Insights'],
     ['/app/settings', 'Settings'],
@@ -296,7 +296,7 @@ test('weekly calendar header, all-day row, and hour columns stay aligned', async
   await page.goto('/login');
   await signIn(page, `calendar-align-${Date.now()}@example.com`);
   await page.goto('/app/calendar?view=week');
-  await expect(page.getByRole('heading', { name: 'Calendar', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /\d/, level: 1 })).toBeVisible();
 
   // Header and (when shown) all-day rows sit in a sticky block above the hours grid; every row has the gutter + 7 days.
   const hoursRow = page.locator('[data-day]').first().locator('..');

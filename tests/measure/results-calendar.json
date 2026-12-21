@@ -1,0 +1,34 @@
+{
+  "accountListing": {
+    "read": 5,
+    "written": 0,
+    "queries": 2,
+    "nodeCpuMs": 140
+  },
+  "rangeMiss": {
+    "read": 4,
+    "written": 0,
+    "queries": 2,
+    "nodeCpuMs": 94,
+    "workerRequests": 1,
+    "providerCalls": 2,
+    "eventRowsWritten": 0
+  },
+  "validBrowserCacheHit": {
+    "read": 0,
+    "written": 0,
+    "queries": 0,
+    "workerRequests": 0,
+    "providerCalls": 0,
+    "eventRowsWritten": 0
+  },
+  "rangeMissWithTokenRefresh": {
+    "read": 5,
+    "written": 1,
+    "queries": 3,
+    "nodeCpuMs": 109,
+    "providerCalls": 3,
+    "eventRowsWritten": 0
+  },
+  "assumptions": "Warm isolate; one account, one calendar, 100 events, one page; session not due for renewal; local workerd D1 counters. Node CPU includes proxy overhead and is not Worker CPU."
+}

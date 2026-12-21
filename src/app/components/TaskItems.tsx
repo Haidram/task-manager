@@ -49,12 +49,14 @@ export function TaskFlags({ task }: { task: Task }) {
   );
 }
 
-export function TaskMenu({ task, size = 'sm', sheet = false, triggerClass, info }: { task: Task; size?: 'sm' | 'md'; sheet?: boolean; triggerClass?: string; info?: string }) {
+export function TaskMenu({ calendar, task, size = 'sm', sheet = false, triggerClass, info }: { calendar?:boolean; task: Task; size?: 'sm' | 'md'; sheet?: boolean; triggerClass?: string; info?: string }) {
   const today = startOfDay(Date.now()).getTime();
   return (
     <Popover
       label={`Actions for “${task.title}”`}
       width={230}
+      panelClass={calendar?"cal-panel cal-menu":undefined}
+      sheetQuery={calendar?"(max-width: 767px)":undefined}
       sheet={sheet}
       trigger={(p) => (
         <IconButton icon="more" size={size} label={`Actions for “${task.title}”`} class={triggerClass} {...p} onClick={(e: MouseEvent) => {

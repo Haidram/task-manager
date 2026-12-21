@@ -21,7 +21,7 @@ function onGridKey(e: KeyboardEvent, day: number, onPick: (d: number) => void, v
   requestAnimationFrame(() => root?.querySelector<HTMLElement>(`[data-date="${dateKey(next)}"]`)?.focus());
 }
 
-function DayButton({ d, selected, muted, tasks, emphasis, onPick }: { d: number; selected: boolean; muted: boolean; tasks: readonly Task[]; emphasis?: boolean; onPick: (d: number) => void }) {
+function DayButton({ d, selected, muted, tasks, emphasis, onPick, color }: { d: number; selected: boolean; muted: boolean; tasks: readonly Task[]; emphasis?: boolean; onPick: (d: number) => void; color?: (t: Task) => string }) {
   const today = isSameDay(d, Date.now());
   const dots = sortTasks([...tasks], 'due').slice(0, 3);
   const n = tasks.length;
@@ -49,7 +49,7 @@ function DayButton({ d, selected, muted, tasks, emphasis, onPick }: { d: number;
       </span>
       <span class="mt-0.5 flex h-1.5 items-center gap-[3px]" aria-hidden="true">
         {dots.map((t) => (
-          <span key={t.id} class="size-1.5 rounded-full" style={{ backgroundColor: categoryColorVar(taskCategory(t)) }} />
+          <span key={t.id} class="size-1.5 rounded-full" style={{ backgroundColor: color ? color(t) : categoryColorVar(taskCategory(t)) }} />
         ))}
       </span>
     </button>
@@ -68,7 +68,7 @@ function Weekdays({ start }: { start: number }) {
 }
 
 /** The complete month (five or six rows) in the user's local time. Tapping a date selects it; there is no drag. */
-export function MonthDays({ day, weekStart, byDay, onPick }: { day: number; weekStart: 0 | 1; byDay?: Map<string, Task[]>; onPick: (d: number) => void }) {
+export function MonthDays({ day, weekStart, byDay, onPick, color }: { color?: (t: Task) => string; day: number; weekStart: 0 | 1; byDay?: Map<string, Task[]>; onPick: (d: number) => void }) {
   const first = startOfMonth(day);
   const gridStart = startOfWeek(first, weekStart);
   const inMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
@@ -82,14 +82,14 @@ export function MonthDays({ day, weekStart, byDay, onPick }: { day: number; week
       <fieldset class="mt-2 grid min-w-0 grid-cols-7 gap-y-1" onKeyDown={(e) => onGridKey(e, day, onPick, true)}>
         <legend class="sr-only">{formatMonthYear(day)}</legend>
         {days.map((d) => (
-          <DayButton key={d} d={d} selected={isSameDay(d, day)} muted={new Date(d).getMonth() !== first.getMonth()} tasks={byDay?.get(dateKey(d)) ?? []} onPick={onPick} />
+          <DayButton color={color} key={d} d={d} selected={isSameDay(d, day)} muted={new Date(d).getMonth() !== first.getMonth()} tasks={byDay?.get(dateKey(d)) ?? []} onPick={onPick} />
         ))}
       </fieldset>
     </div>
   );
 }
 
-export function WeekDays({ day, weekStart, byDay, onPick }: { day: number; weekStart: number; byDay: Map<string, Task[]>; onPick: (d: number) => void }) {
+export function WeekDays({ day, weekStart, byDay, onPick, color }: { color?: (t: Task) => string; day: number; weekStart: number; byDay: Map<string, Task[]>; onPick: (d: number) => void }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i).getTime());
   return (
     <div class="mt-4">
@@ -98,7 +98,7 @@ export function WeekDays({ day, weekStart, byDay, onPick }: { day: number; weekS
       <fieldset class="mt-2 grid min-w-0 grid-cols-7" onKeyDown={(e) => onGridKey(e, day, onPick, false)}>
         <legend class="sr-only">Week of {formatDateLong(weekStart)}</legend>
         {days.map((d) => (
-          <DayButton key={d} d={d} selected={isSameDay(d, day)} muted={false} emphasis tasks={byDay.get(dateKey(d)) ?? []} onPick={onPick} />
+          <DayButton color={color} key={d} d={d} selected={isSameDay(d, day)} muted={false} emphasis tasks={byDay.get(dateKey(d)) ?? []} onPick={onPick} />
         ))}
       </fieldset>
     </div>

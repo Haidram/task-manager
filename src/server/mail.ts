@@ -4,6 +4,9 @@ import { db, now } from './db';
 import { client, type Provider, scopes } from './oauth';
 
 export interface AccountRow {
+  email_enabled?: number;
+  calendar_enabled?: number;
+  calendar_authorized?: number;
   id: string;
   user_id: string;
   provider: Provider;
@@ -65,6 +68,9 @@ class ReconnectError extends Error {}
 /** Public shape sent to the browser. Never includes tokens. */
 export function publicAccount(a: AccountRow) {
   return {
+    emailEnabled: a.email_enabled !== 0,
+    calendarEnabled: a.calendar_enabled === 1,
+    calendarAuthorized: a.calendar_authorized === 1,
     id: a.id,
     provider: a.provider,
     email: a.email,
@@ -76,7 +82,7 @@ export function publicAccount(a: AccountRow) {
   };
 }
 
-async function accessToken(a: AccountRow, origin: string, budget: Budget): Promise<string> {
+export async function accessToken(a: AccountRow, origin: string, budget: Budget): Promise<string> {
   if (a.expires_at > now() + 60_000) return decrypt(a.access_token);
   if (!a.refresh_token) throw new ReconnectError(RECONNECT);
   budget.take();
@@ -84,7 +90,7 @@ async function accessToken(a: AccountRow, origin: string, budget: Budget): Promi
   try {
     const refresh = await decrypt(a.refresh_token);
     const c = client(a.provider, origin);
-    tokens = c instanceof MicrosoftEntraId ? await c.refreshAccessToken(refresh, scopes('microsoft', 'connect')) : await c.refreshAccessToken(refresh);
+    tokens = c instanceof MicrosoftEntraId ? await c.refreshAccessToken(refresh, scopes('microsoft', a.calendar_authorized ? 'calendar' : 'connect')) : await c.refreshAccessToken(refresh);
   } catch {
     throw new ReconnectError(RECONNECT);
   }
@@ -93,7 +99,7 @@ async function accessToken(a: AccountRow, origin: string, budget: Budget): Promi
   // Microsoft rotates refresh tokens; Google usually keeps the same one.
   const newRefresh = tokens.hasRefreshToken() ? await encrypt(tokens.refreshToken()) : a.refresh_token;
   const d = await db();
-  await d.prepare('UPDATE mail_accounts SET access_token = ?, refresh_token = ?, expires_at = ? WHERE id = ?').bind(await encrypt(access), newRefresh, expires, a.id).run();
+  await d.prepare('UPDATE mail_accounts SET access_token = ?, refresh_token = ?, expires_at = ? WHERE id = ? AND user_id = ? AND access_token = ?').bind(await encrypt(access), newRefresh, expires, a.id, a.user_id, a.access_token).run();
   return access;
 }
 
@@ -220,6 +226,7 @@ export interface SyncResult {
  * - The account row is written once per completed sync; an unfinished one leaves `last_sync_at` alone so it stays due.
  */
 export async function syncAccount(a: AccountRow, origin: string, budget = new Budget()): Promise<SyncResult> {
+  if (a.email_enabled === 0) return { added: 0, error: null, more: false };
   if (budget.left < MIN_CALLS) return { added: 0, error: null, more: true };
   const d = await db();
   try {

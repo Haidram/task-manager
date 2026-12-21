@@ -723,9 +723,16 @@ export async function saveChangesDetailed(userId: string, changes: Changes): Pro
   const staleDeps: [string, string][] = [];
   const conflicts: SaveResult['conflicts'] = [];
   const gone: string[] = [];
+  const sources = changes.upserts.filter((u) => !prev.has(u.id as string) && typeof u.source === 'string' && u.source.startsWith('calendar:')).map((u) => u.source);
+  const linked = sources.length ? await d.prepare(`${TASK_SELECT} WHERE user_id = ?1 AND source LIKE 'calendar:%' AND source IN (SELECT value FROM json_each(?2))`).bind(userId, JSON.stringify(sources)).all<TaskRow & { synced_at: number }>() : null;
+  const seenSources = new Set((linked?.results ?? []).map((r) => r.source));
   for (const u of changes.upserts) {
     const id = u.id as string;
     const old = prev.get(id);
+    if (!old && typeof u.source === 'string' && u.source.startsWith('calendar:')) {
+      if (seenSources.has(u.source)) { gone.push(id); continue; }
+      seenSources.add(u.source);
+    }
     if (!old && changes.bases[id] !== undefined) {
       gone.push(id);
       continue;

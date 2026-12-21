@@ -72,7 +72,7 @@ test('day view: wide blocks, agenda summary and jump to block', async ({ page })
   await expect(page.getByRole('dialog', { name: 'Add task' })).toBeVisible();
 });
 
-test('day agenda moves below the grid under 1100px and first under 768px', async ({ page }) => {
+test('day agenda moves below the grid under 1100px and switches to mobile under 768px', async ({ page }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto(`/app/calendar?view=day&date=${DAY}`);
@@ -80,13 +80,7 @@ test('day agenda moves below the grid under 1100px and first under 768px', async
   const agenda = page.getByRole('region', { name: /agenda/ });
   expect((await agenda.boundingBox()).y).toBeGreaterThan((await grid.boundingBox()).y);
 
-  // 640–767px (below 640 the phone calendar replaces the grid; see mobile-calendar.pw.mjs).
   await page.setViewportSize({ width: 700, height: 900 });
-  await expect(page.getByRole('button', { name: 'Expand' })).toBeVisible();
-  const scroller = grid.locator('xpath=ancestor::div[contains(@class,"overflow-auto")][1]');
-  expect((await agenda.boundingBox()).y).toBeLessThan((await scroller.boundingBox()).y);
-  const before = (await scroller.boundingBox()).height;
-  await page.getByRole('button', { name: 'Expand' }).click();
-  await expect(page.getByRole('button', { name: 'Collapse' })).toHaveAttribute('aria-expanded', 'true');
-  expect((await scroller.boundingBox()).height).toBeGreaterThan(before);
+  await expect(page.locator('[data-mobile-calendar][data-view="day"]')).toBeVisible();
+  await expect(page.locator('[data-free-slot]')).toBeVisible();
 });

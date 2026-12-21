@@ -126,7 +126,7 @@ export async function deleteUser(userId: string): Promise<void> {
     d.prepare('DELETE FROM mail_accounts WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
     // Rate-limit counters keyed by this account (IP-keyed ones expire within a day).
-    d.prepare("DELETE FROM rate_limits WHERE key IN ('state:' || ?1, 'sync:' || ?1, 'write:' || ?1)").bind(userId),
+    d.prepare("DELETE FROM rate_limits WHERE key IN ('state:' || ?1, 'sync:' || ?1, 'write:' || ?1, 'calendar:' || ?1)").bind(userId),
     d.prepare('DELETE FROM oauth_identities WHERE user_id = ?').bind(userId),
     d.prepare('DELETE FROM users WHERE id = ?').bind(userId),
   ]);

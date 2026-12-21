@@ -74,7 +74,7 @@ npx cf d1 migrations list $env:DB_ID          # should now list nothing
 
 To rehearse against the local database first: `npx cf d1 migrations apply $env:DB_ID --local`.
 
-This release adds no new migration files. Pending ones depend on what production already has:
+This release adds 0008_calendar.sql for integration settings and a unique task source index. See [Calendar setup](CALENDAR-INTEGRATION.md). Pending ones depend on what production already has:
 
 | Migration | What it does |
 | --- | --- |
