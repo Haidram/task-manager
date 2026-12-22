@@ -5,7 +5,7 @@ import { blockers, isDueToday, isOverdue, progress } from '../lib/tasks';
 import type { Task } from '../lib/types';
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL } from '../lib/types';
 import { openTask } from '../lib/ui-state';
-import { Icon } from '../ui/icons';
+import { Icon, type IconName } from '../ui/icons';
 import { Avatar, CategoryTag, CompleteToggle, IconButton, MenuItem, MenuLabel, MenuSeparator, Popover, PriorityBadge } from '../ui/primitives';
 
 export function DueLabel({ task, empty = 'No date' }: { task: Task; empty?: string }) {
@@ -49,7 +49,7 @@ export function TaskFlags({ task }: { task: Task }) {
   );
 }
 
-export function TaskMenu({ calendar, task, size = 'sm', sheet = false, triggerClass, info }: { calendar?:boolean; task: Task; size?: 'sm' | 'md'; sheet?: boolean; triggerClass?: string; info?: string }) {
+export function TaskMenu({ calendar, task, size = 'sm', sheet = false, triggerClass, triggerIcon = 'more', info }: { calendar?:boolean; task: Task; size?: 'sm' | 'md'; sheet?: boolean; triggerClass?: string; triggerIcon?: IconName; info?: string }) {
   const today = startOfDay(Date.now()).getTime();
   return (
     <Popover
@@ -59,7 +59,7 @@ export function TaskMenu({ calendar, task, size = 'sm', sheet = false, triggerCl
       sheetQuery={calendar?"(max-width: 767px)":undefined}
       sheet={sheet}
       trigger={(p) => (
-        <IconButton icon="more" size={size} label={`Actions for “${task.title}”`} class={triggerClass} {...p} onClick={(e: MouseEvent) => {
+        <IconButton icon={triggerIcon} size={size} label={`Actions for “${task.title}”`} class={triggerClass} {...p} onClick={(e: MouseEvent) => {
           e.stopPropagation();
           p.onClick();
         }} />

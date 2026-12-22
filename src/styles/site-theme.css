@@ -168,7 +168,6 @@
   /* Reserve room for the bottom tabs (64px) plus whatever action floats above them, so nothing stays covered. */
   main.app-main { padding-bottom: calc(64px + 24px + env(safe-area-inset-bottom)); }
   main.app-main[data-mobile-action="inline"] { padding-bottom: calc(64px + 60px + 24px + env(safe-area-inset-bottom)); }
-  main.app-main[data-mobile-action="fab"] { padding-bottom: max(calc(64px + 16px + 56px + 16px + env(safe-area-inset-bottom)), var(--fab-clear, 0px)); }
   /* Toasts sit above the tabs instead of over them. */
   [data-toaster] { bottom: calc(64px + env(safe-area-inset-bottom)); }
   /* …and above the inline Add task row or the bulk bar, so Undo never covers them. */

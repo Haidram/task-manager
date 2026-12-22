@@ -1,0 +1,184 @@
+@media (width < 640px) {
+  [data-home-shell] {
+    --surface: light-dark(#f3f7f5, #061b18);
+    --panel: light-dark(#fff, #091f1c);
+    --elevated: light-dark(#fff, #0d2521);
+    --divider: light-dark(#dbe7e1, #36534e);
+    --hover: light-dark(#e9f1ed, #24413c);
+    --brand: light-dark(#0b7347, #7bf6c9);
+    --accent: light-dark(#0b7347, #7bf6c9);
+  }
+
+  [data-home-shell] [data-topbar] {
+    padding-left: 21px;
+  }
+
+  [data-home-shell] [data-topbar] button > svg {
+    color: var(--ink);
+  }
+
+  [data-home-shell] [data-topbar] .bg-danger {
+    background: #c83149;
+  }
+
+  [data-home-shell] main {
+    padding-inline: 17px;
+    padding-bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+
+  .mobile-home {
+    display: grid;
+    gap: 16px;
+  }
+
+  .mobile-home-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(5px, 2.5vw, 12px);
+    margin-block: 3px 4px;
+    text-align: center;
+  }
+
+  .mobile-home-metrics > div {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: center;
+    min-height: 69px;
+    padding: 7px 2px;
+    border: 1px solid var(--divider);
+    border-radius: 13px;
+    background: var(--elevated);
+  }
+
+  .mobile-home-metrics dt {
+    font-size: clamp(11px, 3.35vw, 14px);
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-home-metrics dd {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    margin-bottom: 4px;
+  }
+
+  .mobile-home-metrics [data-tone="today"] {
+    background: light-dark(#eaf5ef, #102d27);
+  }
+
+  .mobile-home-metrics [data-tone="overdue"] {
+    color: light-dark(#9f2031, #ff9b96);
+    border-color: light-dark(#e5b9b9, #663c3b);
+    background: light-dark(#fff0ee, #302525);
+  }
+
+  .mobile-home-metrics [data-tone="week"] {
+    color: var(--accent);
+    border-color: light-dark(#8bc5aa, #248461);
+    background: light-dark(#e6f6ec, #0c3228);
+  }
+
+  .mobile-home .mobile-home-card {
+    border-radius: 15px;
+    padding: 14px;
+  }
+
+  .mobile-home .mobile-home-card:has(.mobile-home-task) {
+    padding-bottom: 10px;
+  }
+
+  .mobile-home-progress {
+    height: 9px;
+    margin-top: 9px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--hover);
+  }
+
+  .mobile-home-progress > div {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--brand);
+  }
+
+  .mobile-home-task {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 54px;
+  }
+
+  .mobile-home-category {
+    width: 3px;
+    height: 31px;
+    flex: none;
+    border-radius: 999px;
+  }
+
+  .mobile-home-task .mobile-home-check {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+  }
+
+  .mobile-home-check::before {
+    position: absolute;
+    inset: -11px;
+    content: "";
+  }
+
+  .mobile-home-priority {
+    flex: none;
+    margin-inline: -7px -10px;
+    color: var(--info);
+  }
+
+  .mobile-home-priority[data-priority="urgent"] { color: var(--danger); }
+  .mobile-home-priority[data-priority="high"] { color: var(--warning); }
+  .mobile-home-priority .mobile-home-priority-button {
+    width: 44px;
+    height: 44px;
+    color: inherit;
+  }
+
+  .mobile-home-priority svg { fill: currentColor; }
+
+  .mobile-home-priority[data-priority="medium"] svg,
+  .mobile-home-priority[data-priority="low"] svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .mobile-home-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .mobile-home-actions > * {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(5px, 2vw, 12px);
+    min-height: 46px;
+    padding: 4px;
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    font-size: clamp(12px, 3.5vw, 15px);
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .mobile-home-actions svg { flex: none; }
+  .mobile-home-actions > :hover { background: var(--hover); }
+
+  .mobile-home-actions > [data-home-add] {
+    color: #082019;
+    border-color: transparent;
+    background: #7bf6c9;
+  }
+
+  .mobile-home-actions > [data-home-add]:hover { background: #9cf9d8; }
+}

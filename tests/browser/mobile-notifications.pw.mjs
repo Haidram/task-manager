@@ -23,7 +23,7 @@ async function signIn(page, prefix) {
 }
 
 async function addTask(page, text) {
-  await page.locator('[data-home-fab]').click();
+  await page.locator('[data-home-add]').click();
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill(text);
   await dialog.getByRole('button', { name: 'Create task' }).click();

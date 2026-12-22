@@ -8,7 +8,7 @@ import { counts as inboxCounts, loadBadge } from '../lib/inbox';
 import { MOBILE_QUERY, watchSoftKeyboard } from '../lib/mobile';
 import { CommandPalette } from './CommandPalette';
 import { NotificationsMenu, ProfileMenu } from './HeaderMenus';
-import { HomeFab, MOBILE_ACTION, MobileActionBar, MobileTabBar, PAGE_OWNS_ACTION_BAR, PAGE_TITLE } from './MobileChrome';
+import { MOBILE_ACTION, MobileActionBar, MobileTabBar, PAGE_OWNS_ACTION_BAR, PAGE_TITLE } from './MobileChrome';
 import { PlanDialog, ShortcutsDialog, Toaster } from './Overlays';
 import { QuickAdd } from './QuickAdd';
 import { TaskEditor } from './TaskEditor';
@@ -126,7 +126,7 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
   }, []);
 
   return (
-    <div class="flex min-h-dvh bg-surface">
+    <div data-home-shell={page === 'home' ? '' : undefined} class="flex min-h-dvh bg-surface">
       <a href="#main" class="sr-only z-[70] rounded-sm bg-inverse px-3 py-2 text-on-inverse focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
         Skip to content
       </a>
@@ -149,7 +149,6 @@ export function Shell({ page, children }: { page: PageKey; children: ComponentCh
 
       {/* Phones: bottom tabs and one task-creation action per page (see MOBILE_ACTION). */}
       {small && <MobileTabBar page={page} />}
-      {small && MOBILE_ACTION[page] === 'fab' && <HomeFab />}
       {small && MOBILE_ACTION[page] === 'inline' && !PAGE_OWNS_ACTION_BAR.has(page) && <MobileActionBar />}
 
       <TaskEditor />
@@ -286,10 +285,13 @@ function Topbar({ page }: { page: PageKey }) {
       class="sticky top-0 z-30 flex h-[74px] items-center gap-2 border-b border-divider bg-surface/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-md max-sm:h-[calc(68px+env(safe-area-inset-top))] max-sm:gap-1 max-sm:border-transparent max-sm:pr-3.5 max-sm:pl-[18px] sm:gap-3 sm:px-6 lg:px-10"
     >
       <IconButton icon="menu" label="Open navigation" class="shrink-0 max-sm:hidden lg:hidden" onClick={() => (mobileNavOpen.value = true)} />
-      {/* Phones: the page title sits in the header (each page keeps its own h1 for assistive tech). */}
-      <p aria-hidden="true" class="min-w-0 flex-1 truncate text-[30px] leading-tight font-bold tracking-[-0.035em] sm:hidden">
-        {PAGE_TITLE[page]}
-      </p>
+      {page === 'home' ? (
+        <h1 class="min-w-0 flex-1 truncate text-[26px] leading-tight font-bold tracking-tight sm:hidden">Home</h1>
+      ) : (
+        <p aria-hidden="true" class="min-w-0 flex-1 truncate text-[30px] leading-tight font-bold tracking-[-0.035em] sm:hidden">
+          {PAGE_TITLE[page]}
+        </p>
+      )}
       <IconButton icon="search" label="Search tasks and commands" class="size-11 shrink-0 sm:hidden [&>svg]:size-[22px]" onClick={() => (paletteOpen.value = true)} />
       <button
         type="button"
@@ -310,7 +312,7 @@ function Topbar({ page }: { page: PageKey }) {
         </Button>
         <SyncBadge />
         <NotificationsMenu />
-        <ProfileMenu />
+        {page === 'home' ? <div class="contents max-sm:hidden"><ProfileMenu /></div> : <ProfileMenu />}
       </div>
     </header>
   );

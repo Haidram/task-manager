@@ -26,7 +26,7 @@ export function useTaskEntry(mode: false | 'quick' | 'details', back: () => void
     return () => {
       requestAnimationFrame(() => {
         if (editing() || quickAddOpen.value || document.activeElement !== document.body) return;
-        document.querySelector<HTMLElement>('[data-home-fab], [data-mobile-actions] > button, [data-free-slot] button')?.focus({ preventScroll: true });
+        document.querySelector<HTMLElement>('[data-home-add], [data-mobile-actions] > button, [data-free-slot] button')?.focus({ preventScroll: true });
       });
     };
   }, [active]);

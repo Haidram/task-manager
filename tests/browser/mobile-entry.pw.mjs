@@ -8,7 +8,7 @@ async function start(page, width) {
   await page.getByLabel('Email').fill(`entry-${Date.now()}@example.com`);
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.waitForURL(/\/app/);
-  await page.locator('[data-home-fab]').click();
+  await page.locator('[data-home-add]').click();
   return page.getByRole('dialog', { name: 'Add task' });
 }
 
@@ -64,7 +64,7 @@ for (const width of [390, 320]) {
     await dialog.getByText(/Next/).click();
     await dialog.getByRole('button', { name: 'Create task' }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator('[data-home-fab]')).toBeVisible();
+    await expect(page.locator('[data-home-add]')).toBeVisible();
   });
 }
 
@@ -143,7 +143,7 @@ test('ambiguous date can be inspected and removed above a reduced viewport', asy
   await dialog.getByRole('button', { name: /Remove date/ }).click();
   await expect(input).toHaveValue('Plan');
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-home-fab]')).toBeFocused();
+  await expect(page.locator('[data-home-add]')).toBeFocused();
 });
 
 test('mobile pickers select values, restore focus and cancel staged dates', async ({ page }) => {

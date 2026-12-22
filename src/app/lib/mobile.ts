@@ -3,13 +3,13 @@ import { useEffect, useRef } from 'preact/hooks';
 
 /**
  * The phone layout (bottom tabs, compact header, sheets). It matches Tailwind's `max-sm` (< 640px), the breakpoint
- * the app already used for its floating button and bottom-sheet popovers, so tablet and desktop stay unchanged.
+ * the app already used for bottom-sheet popovers, so tablet and desktop stay unchanged.
  */
 export const MOBILE_QUERY = '(max-width: 639px)';
 
 /* ---------------- Soft keyboard ---------------- */
 
-/** True while a text field has focus. On a phone that means the soft keyboard is up, so floating actions hide. */
+/** True while a text field has focus. On a phone that means the soft keyboard is up, so bottom navigation and inline actions hide. */
 export const textFieldFocused = signal(false);
 
 function isTextField(el: Element | null): boolean {
@@ -208,38 +208,4 @@ export function navigateFromSheet(href: string) {
     leaving = true;
     window.location.replace(href);
   } else window.location.href = href;
-}
-
-/* ---------------- Home's draggable add button ---------------- */
-
-export type FabSide = 'left' | 'right';
-/** `y` is the button's place between the highest and lowest allowed positions: 0 = top, 1 = bottom (the default). */
-export type FabPosition = { side: FabSide; y: number };
-
-const FAB_KEY = 'tm.homeFab';
-const DEFAULT_FAB: FabPosition = { side: 'right', y: 1 };
-
-function readFab(): FabPosition {
-  try {
-    const raw = JSON.parse(localStorage.getItem(FAB_KEY) ?? 'null') as Partial<FabPosition> | null;
-    if (!raw) return DEFAULT_FAB;
-    const side = raw.side === 'left' ? 'left' : 'right';
-    const y = typeof raw.y === 'number' && Number.isFinite(raw.y) ? Math.min(1, Math.max(0, raw.y)) : 1;
-    return { side, y };
-  } catch {
-    return DEFAULT_FAB;
-  }
-}
-
-/** Stored per device (it depends on the hand and screen), never synced to the account. */
-export const fabPosition = signal<FabPosition>(typeof localStorage === 'undefined' ? DEFAULT_FAB : readFab());
-
-export function setFabPosition(next: FabPosition) {
-  const value = { side: next.side, y: Math.min(1, Math.max(0, next.y)) };
-  fabPosition.value = value;
-  try {
-    localStorage.setItem(FAB_KEY, JSON.stringify(value));
-  } catch {
-    /* Private mode or full storage: the position still applies for this visit. */
-  }
 }

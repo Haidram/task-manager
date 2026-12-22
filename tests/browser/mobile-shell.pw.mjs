@@ -23,7 +23,7 @@ async function loadSampleData(page) {
 }
 
 async function addTask(page, text) {
-  await page.locator('[data-home-fab]').click();
+  await page.locator('[data-home-add]').click();
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill(text);
   await dialog.getByRole('button', { name: 'Create task' }).click();
@@ -65,13 +65,9 @@ test('phone shell: five labelled bottom tabs, compact header, one action policy'
   const bar = await page.locator('nav[data-tabbar]').boundingBox();
   expect(Math.round(bar.y + bar.height)).toBe(PHONE.height);
 
-  // Home: exactly one draggable round +, no inline button.
-  const fab = page.locator('[data-home-fab]');
-  await expect(fab).toBeVisible();
-  const f = await fab.boundingBox();
-  expect(Math.round(f.width)).toBe(56);
-  expect(Math.round(PHONE.width - (f.x + f.width))).toBe(18);
-  expect(Math.round(bar.y - (f.y + f.height))).toBe(16);
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
+  await expect(page.locator('[data-home-add]')).toHaveCount(1);
+  await expect(page.locator('[data-home-fab]')).toHaveCount(0);
   await expect(page.locator('[data-mobile-actions]')).toHaveCount(0);
   await noHorizontalOverflow(page);
 
@@ -109,122 +105,44 @@ test('tablet and desktop keep the sidebar layout without bottom tabs', async ({ 
   await expect(page.getByRole('heading', { name: 'Daily progress' })).toBeVisible();
 });
 
-test('home on a phone: ordered sections, Up next actions, progress and an empty day', async ({ page }) => {
+test('mobile Home shows task metrics, completion, and quick actions', async ({ page }) => {
   await morning(page);
-  await signIn(page, 'mobile-home');
-  // An empty day never divides by zero.
-  await expect(page.getByText('No tasks for today yet')).toBeVisible();
-  await expect(page.getByRole('progressbar', { name: 'Today’s tasks completed' })).toHaveAttribute('aria-valuenow', '0');
-  await expect(page.getByText('0%')).toBeVisible();
+  await signIn(page, 'mobile-home', { width: 390, height: 768 }, 'Rameez Ahmed');
+  await expect(page.getByText(/Good morning, Rameez/)).toBeVisible();
+  const progress = page.getByRole('progressbar', { name: "Today's tasks completed" });
+  await expect(progress).toHaveAttribute('aria-valuenow', '0');
+  await expect(page.getByText('0 of 0 completed')).toBeVisible();
 
-  await addTask(page, 'Finish client proposal today 11am !high');
-  await addTask(page, 'Review requirements today 2pm');
-  await addTask(page, 'Archive old notes today 5pm !low');
+  await addTask(page, 'Review project updates today 10am #Work');
+  await addTask(page, 'Prepare lecture notes today 12pm #Personal !high');
+  await addTask(page, 'Team sync today 4pm #Work');
+  await addTask(page, 'Check tomorrow tomorrow 11am');
+  await expect(page.getByText('0 of 3 completed')).toBeVisible();
+  await page.getByRole('checkbox', { name: /Complete.*Review project updates/ }).click();
+  await expect(progress).toHaveAttribute('aria-valuenow', '33');
+  await expect(page.getByText('1 of 3 completed')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Review project updates/ }).locator('.line-through')).toBeVisible();
 
-  const order = await page.locator('main').evaluate((main) => {
-    const pick = (sel) => {
-      const el = main.querySelector(sel);
-      return el ? el.getBoundingClientRect().top : -1;
-    };
-    return [pick('h1'), pick('button:not([role])'), pick('[aria-label="Today’s progress"]'), pick('#m-today-heading'), pick('#m-schedule-heading')];
-  });
-  expect([...order].sort((a, b) => a - b)).toEqual(order);
-  await expect(page.locator('main button').filter({ hasText: 'Plan my day' })).toBeVisible();
-
-  const upNext = page.locator('li').filter({ hasText: 'UP NEXT' });
-  await expect(upNext).toContainText('Finish client proposal');
-  await expect(upNext).toContainText('High');
-  await expect(page.getByText('0 of 3 tasks done')).toBeVisible();
-  await shot(page, '01-home-390');
-
-  // Start task, then complete it from the ring: progress updates.
-  await upNext.getByRole('button', { name: 'Start task' }).click();
-  await expect(upNext.getByRole('button', { name: 'Mark done' })).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Complete “Review requirements”' }).click();
-  await expect(page.getByText('1 of 3 tasks done')).toBeVisible();
-  await expect(page.getByText('33%')).toBeVisible();
-
-  // Reschedule opens a sheet of targets.
-  await upNext.getByRole('button', { name: /^Reschedule/ }).click();
-  await expect(page.getByRole('menu', { name: 'Reschedule' })).toBeVisible();
-  await page.keyboard.press('Escape');
-
-  // Overflow and links stay functional.
-  await page.getByRole('button', { name: 'Actions for “Finish client proposal”' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Open' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('link', { name: 'View all' })).toHaveAttribute('href', '/app/tasks');
-  await expect(page.getByRole('link', { name: 'Calendar', exact: true }).first()).toHaveAttribute('href', '/app/calendar');
+  const metrics = page.getByRole('definition').locator('..');
+  await expect(metrics).toHaveText(['Today3', 'Upcoming1', 'Overdue0', 'This Week0%']);
+  await expect(page.getByRole('link', { name: 'View all tasks' })).toHaveAttribute('href', '/app/tasks');
+  await expect(page.getByRole('link', { name: 'Upcoming' })).toHaveAttribute('href', /\/app\/tasks\?status=open&due=custom&from=/);
+  await expect(page.getByRole('heading', { name: 'Quick Actions' })).toBeVisible();
+  const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true });
+  while (await dismiss.count()) await dismiss.first().click();
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await noHorizontalOverflow(page);
+  await shot(page, '01-home-390');
 
   await page.setViewportSize({ width: 320, height: 640 });
   await noHorizontalOverflow(page);
+  await page.setViewportSize({ width: 320, height: 760 });
   await shot(page, '01-home-320');
-});
 
-test('home + : tap opens Quick Add, long press drags and snaps, position persists, side switch without drag', async ({ page }) => {
-  await signIn(page, 'mobile-fab');
-  const fab = page.locator('[data-home-fab]');
-  await expect(fab).toHaveAttribute('data-side', 'right');
-
-  // Tap.
-  await fab.click();
-  const dialog = page.getByRole('dialog', { name: 'Add task' });
-  await expect(dialog).toBeVisible();
-  // Underlying actions hide while a form is open.
-  await expect(fab).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-
-  // A quick drag (no long press) is not a move and not a tap.
-  const b = await fab.boundingBox();
-  await page.mouse.move(b.x + 28, b.y + 28);
-  await page.mouse.down();
-  await page.mouse.move(b.x - 120, b.y - 100, { steps: 4 });
-  await page.mouse.up();
-  await expect(fab).toHaveAttribute('data-side', 'right');
-
-  // Long press, drag to the left half, release: snaps left and doesn't open Quick Add.
-  await page.mouse.move(b.x + 28, b.y + 28);
-  await page.mouse.down();
-  await page.waitForTimeout(500);
-  await page.mouse.move(120, 400, { steps: 8 });
-  await page.mouse.move(100, 420, { steps: 2 });
-  await page.mouse.up();
-  await expect(fab).toHaveAttribute('data-side', 'left');
-  await expect(dialog).toBeHidden();
-  // It eases into place after the drop.
-  await expect.poll(async () => Math.round((await fab.boundingBox()).x)).toBe(18);
-  const moved = await fab.boundingBox();
-  expect(moved.y).toBeLessThan(b.y - 100);
-
-  // Survives a reload.
-  await page.reload();
-  await expect(fab).toHaveAttribute('data-side', 'left');
-  const after = await fab.boundingBox();
-  expect(Math.abs(after.y - moved.y)).toBeLessThanOrEqual(2);
-
-  // Clamped when the viewport shrinks.
-  await page.setViewportSize({ width: 360, height: 560 });
-  const small = await fab.boundingBox();
-  const bar = await page.locator('nav[data-tabbar]').boundingBox();
-  expect(small.y + small.height).toBeLessThanOrEqual(bar.y - 15);
-  await page.setViewportSize(PHONE);
-
-  // Side switch without dragging: arrow keys, and the Settings control.
-  await fab.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(fab).toHaveAttribute('data-side', 'right');
-  await page.goto('/app/settings');
-  await page.getByRole('link', { name: 'Appearance' }).click();
-  await page.getByRole('radio', { name: 'Left' }).click();
-  await page.goto('/app');
-  await expect(fab).toHaveAttribute('data-side', 'left');
-
-  // Content can scroll clear of the button.
-  const pad = await page.locator('main').evaluate((el) => Number.parseFloat(getComputedStyle(el).paddingBottom));
-  const fb = await fab.boundingBox();
-  expect(pad).toBeGreaterThanOrEqual(PHONE.height - fb.y);
+  await page.getByRole('link', { name: 'Upcoming' }).click();
+  await expect(page.getByRole('button', { name: /^Check tomorrow/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Team sync/ })).toHaveCount(0);
 });
 
 test('plan my day opens as a bottom sheet; Cancel and Back leave the schedule unchanged; Apply runs once', async ({ page }) => {
@@ -243,9 +161,9 @@ test('plan my day opens as a bottom sheet; Cancel and Back leave the schedule un
     .toBeGreaterThan(0);
   const starts = (data) => Object.fromEntries(data.tasks.map((t) => [t.id, t.startAt ?? null]));
 
-  const open = page.locator('main button').filter({ hasText: 'Plan my day' });
+  const open = page.getByRole('button', { name: 'Plan My Day', exact: true });
   await open.click();
-  const sheet = page.getByRole('dialog', { name: 'Plan my day' });
+  const sheet = page.getByRole('dialog', { name: /^Plan my day$/i });
   await expect(sheet).toBeVisible();
   await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const box = await sheet.boundingBox();
@@ -361,14 +279,14 @@ test('plan my day: swiping the sheet down closes it, a short drag springs back, 
   await signIn(page, 'mobile-plan-swipe');
   await loadSampleData(page);
   await page.goto('/app');
-  const open = page.locator('main button').filter({ hasText: 'Plan my day' });
-  const sheet = page.getByRole('dialog', { name: 'Plan my day' });
+  const open = page.getByRole('button', { name: 'Plan My Day', exact: true });
+  const sheet = page.getByRole('dialog', { name: /^Plan my day$/i });
   const settle = () => sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 
   // A short drag on the title springs back.
   await open.click();
   await settle();
-  const title = await sheet.getByRole('heading', { name: 'Plan my day' }).last().boundingBox();
+  const title = await sheet.getByRole('heading', { name: /^Plan my day$/i }).last().boundingBox();
   await touchDrag(page, title.x + 40, title.y + 10, title.y + 50);
   await page.waitForTimeout(300);
   await expect(sheet).toBeVisible();
@@ -400,8 +318,8 @@ test('plan edits ranges and deadlines for proposed and undated tasks only on App
   await addTask(page, 'Draft proposal today 4pm');
   await addTask(page, 'Review notes');
   await addTask(page, 'Send report');
-  const open = page.locator('main button').filter({ hasText: 'Plan my day' });
-  const plan = page.getByRole('dialog', { name: 'Plan my day' });
+  const open = page.getByRole('button', { name: 'Plan My Day', exact: true });
+  const plan = page.getByRole('dialog', { name: /^Plan my day$/i });
   const edit = page.getByRole('dialog', { name: 'Edit times' });
   const startEditing = async () => {
     await open.click();
