@@ -1,6 +1,6 @@
-import { CalendarEntry } from '../components/CalendarEntry';
+import { CalendarEntry, EntryMark, Warning } from '../components/CalendarEntry';
 import { TaskMenu } from '../components/TaskItems';
-import { ProviderLink } from '../components/CalendarSources';
+import { eventTimeRange, ProviderLink, useCalendarSources } from '../components/CalendarSources';
 import { eventSource } from '../../lib/calendar';
 import { useEffect, useState } from 'preact/hooks';
 import { TimeGrid, type TimeGridProps } from '../components/TimeGrid';
@@ -10,9 +10,11 @@ import {
   addDays,
   addMonths,
   dateKey,
+  formatDate,
   formatDateLong,
   formatMonthYear,
   formatTime,
+  formatTimeShort,
   formatWeekday,
   formatWeekRange,
   fromDateKey,
@@ -21,17 +23,16 @@ import {
   startOfMonth,
   startOfWeek,
 } from '../lib/dates';
+import { accounts } from '../lib/inbox';
 import { commit, state, truncate } from '../lib/store';
 import { isDone, sortTasks } from '../lib/tasks';
 import { movePatch, resizePatch, schedulePatch, taskSpan } from '../lib/time-grid';
 import type { Task } from '../lib/types';
-
 import { getParam, newTask, setParams } from '../lib/ui-state';
 import { Icon } from '../ui/icons';
-import { Button, Dialog, Popover, IconButton, Segmented, useMedia } from '../ui/primitives';
+import { Button, categoryColorVar, Dialog, IconButton, Popover, Segmented, useMedia } from '../ui/primitives';
 import { MobileCalendar } from './CalendarMobile';
-import { useCalendarSources } from '../components/CalendarSources';
-import { categoryOf, eventTimeline, eventOf, openCalendarItem } from '../lib/calendar-view';
+import { calendarColor, calendarLabel, categoryOf, eventOf, eventTimeline, openCalendarItem, providerName } from '../lib/calendar-view';
 
 type View = 'day' | 'week' | 'month';
 
@@ -170,13 +171,17 @@ function DesktopCalendar() {
 
   return (
     <div>
-      <div class="mb-2 flex flex-wrap items-center gap-2">
-        <h1 class="mr-2 text-2xl font-bold tracking-tight" aria-live="polite">
+      <div class="mb-2.5 flex flex-wrap items-center gap-2">
+        <h1 class="mr-1.5 text-[24px] leading-tight font-bold tracking-[-0.025em] tabular-nums" aria-live="polite">
           {title}
         </h1>
+        <div class="flex items-center gap-1">
+          <IconButton icon="chevronLeft" size="sm" label={`Previous ${shown}`} class="size-9 rounded-[9px] border border-divider bg-elevated" onClick={() => step(-1)} />
+          <IconButton icon="chevronRight" size="sm" label={`Next ${shown}`} class="size-9 rounded-[9px] border border-divider bg-elevated" onClick={() => step(1)} />
+        </div>
         <Button
           size="sm"
-          class="h-9 w-[78px]"
+          class="h-9 rounded-[9px] px-4 font-semibold"
           onClick={() => {
             const now = startOfDay(Date.now()).getTime();
             setCursor(now);
@@ -185,22 +190,16 @@ function DesktopCalendar() {
         >
           Today
         </Button>
-        <div class="flex gap-1">
-          <IconButton icon="chevronLeft" size="sm" label={`Previous ${shown}`} class="size-9" onClick={() => step(-1)} />
-          <IconButton icon="chevronRight" size="sm" label={`Next ${shown}`} class="size-9" onClick={() => step(1)} />
-        </div>
         <div class="ml-auto flex items-center gap-2">
-          {' '}
-          <Button size="md" class="h-[38px] justify-between rounded-[9px] px-3" onClick={() => setUnscheduledOpen(true)}>
+          <Button size="sm" class="h-9 rounded-[9px] px-4 text-[13px] font-semibold" onClick={() => setUnscheduledOpen(true)}>
             Unscheduled {unscheduled.length}
-            <span aria-hidden="true">›</span>
           </Button>
           <Segmented
             label="Calendar view"
             value={shown}
             onChange={setView}
-            className="h-[42px] justify-between rounded-[9px] p-[3px]"
-            optionClassName="h-[34px] w-16 justify-center px-0"
+            className="h-9 rounded-[9px] p-[3px]"
+            optionClassName="h-[28px] w-14 justify-center px-0 text-[13px] font-semibold"
             options={[
               { value: 'day', label: 'Day' },
               { value: 'week', label: 'Week' },
@@ -226,19 +225,19 @@ function DesktopCalendar() {
           tasks={scheduled}
           grid={gridProps}
           stacked={threeDay}
-
           onSchedule={(day) => (unscheduled.length ? setUnscheduledOpen(true) : newTask({ dueAt: day, allDay: true }))}
         />
       ) : (
         <div class="w-full">
           <TimeGrid
             {...gridProps}
+            heightClass="h-[max(508px,calc(100dvh-218px))]"
             days={Array.from({ length: 7 }, (_, i) => addDays(weekStart, i).getTime())}
             visibleDays={threeDay ? 3 : undefined}
           />
         </div>
       )}
-      {shown !== 'month' && <p class="mt-3 text-[13px] text-secondary">Drag a task to reschedule it or select an empty slot to add a task.</p>}
+      {shown !== 'month' && <p class="mt-2 text-xs text-secondary">Drag a task to reschedule it or select an empty slot to add a task.</p>}
 
       {pickedDay != null && (
         <DateDrawer
@@ -276,14 +275,14 @@ function DesktopCalendar() {
           >
             <div class="flex items-center justify-between border-b border-divider px-5 py-4">
               <h2 id="unscheduled-title" class="text-lg font-semibold">
-                Unscheduled <span class="text-secondary">{unscheduled.length}</span>
+                Unscheduled <span class="text-secondary tabular-nums">{unscheduled.length}</span>
               </h2>
               <IconButton icon="x" label="Close unscheduled tasks" onClick={() => setUnscheduledOpen(false)} />
             </div>
             {unscheduled.length === 0 ? (
               <p class="px-5 py-8 text-center text-sm text-mute">Every open task has a date.</p>
             ) : (
-              <ul class="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
+              <ul class="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
                 {unscheduled.map((t) => (
                   <li key={t.id}>
                     <Chip task={t} dnd={dnd} />
@@ -302,9 +301,6 @@ function DesktopCalendar() {
 type GridProps = Omit<TimeGridProps, 'days'>;
 
 /* ---------------- Day ---------------- */
-
-/** The 508px card minus its 1px top and bottom border, so the grid isn't clipped. */
-const CARD_INNER_PX = 506;
 
 /**
  * The day's grid beside its agenda in one card. Below 1100px the agenda moves under the grid.
@@ -330,10 +326,19 @@ function DayLayout({
   };
   return (
     <div class="w-full">
-      <div class={`flex overflow-hidden rounded-[16px] border border-divider bg-elevated ${stacked ? 'flex-col' : 'h-[508px] flex-row'}`}>
+      <div
+        class={`flex overflow-hidden rounded-[16px] border border-divider bg-elevated ${stacked ? 'flex-col' : 'h-[max(508px,calc(100dvh-218px))] flex-row'}`}
+      >
         <div class="min-w-0 flex-1">
-          <div id="day-grid">
-            <TimeGrid {...grid} days={[day]} framed={false} height={stacked ? 508 : CARD_INNER_PX} highlight={highlight} />
+          <div id="day-grid" class={stacked ? '' : 'h-full'}>
+            <TimeGrid
+              {...grid}
+              days={[day]}
+              framed={false}
+              height={stacked ? 508 : undefined}
+              heightClass={stacked ? undefined : 'h-full'}
+              highlight={highlight}
+            />
           </div>
         </div>
         <DayAgenda
@@ -341,7 +346,7 @@ function DayLayout({
           items={items}
           onShow={show}
           onSchedule={() => onSchedule(day)}
-          class={stacked ? 'border-divider border-t' : 'w-[302px] shrink-0 border-l border-divider'}
+          class={stacked ? 'border-t border-divider' : 'w-[302px] shrink-0 border-l border-divider'}
         />
       </div>
     </div>
@@ -404,8 +409,8 @@ interface Dnd {
   dragTask: Task | undefined;
 }
 
-function Chip({ task, dnd }: { task: Task; dnd: Dnd }) {
-  return <CalendarEntry task={task} drag={dnd.setDragId} />;
+function Chip({ task, dnd, compact = false }: { task: Task; dnd: Dnd; compact?: boolean }) {
+  return <CalendarEntry task={task} compact={compact} drag={dnd.setDragId} />;
 }
 
 function MonthGrid({
@@ -441,14 +446,14 @@ function MonthGrid({
   }
   const today = Date.now();
 
-  const chipLimit = useMedia(`(min-height: ${weeks * 118 + 232}px)`) ? 2 : 1;
+  const chipLimit = useMedia(`(min-height: ${weeks * 108 + 206}px)`) ? 2 : 1;
 
   return (
     <div class="w-full">
       <div class="overflow-hidden rounded-[16px] border border-divider bg-elevated">
         <div class="grid h-9 grid-cols-7 border-b border-divider bg-panel">
           {days.slice(0, 7).map((d) => (
-            <div key={d} class="px-3.5 py-2 text-[13px] font-medium text-secondary">
+            <div key={d} class="flex items-center px-3 text-[13px] font-medium text-secondary">
               <span>{formatWeekday(d)}</span>
             </div>
           ))}
@@ -457,7 +462,7 @@ function MonthGrid({
           class="grid grid-cols-7"
           style={{
             gridTemplateRows: `repeat(${weeks}, minmax(0, 1fr))`,
-            height: `max(${weeks * (chipLimit === 2 ? 118 : 82)}px, calc(100dvh - 232px))`,
+            height: `max(${weeks * (chipLimit === 2 ? 108 : 80)}px, calc(100dvh - 208px))`,
           }}
         >
           {days.map((d) => {
@@ -465,12 +470,22 @@ function MonthGrid({
             const list = sortTasks(byDay.get(k) ?? [], 'due');
             const inMonth = new Date(d).getMonth() === first.getMonth();
             const isToday = isSameDay(d, today);
+            const isWeekend = [0, 6].includes(new Date(d).getDay());
+            const overflow = list.length - chipLimit;
             return (
               // biome-ignore lint/a11y/noStaticElementInteractions: drop zone and quick add for pointer users; keyboard users use the visible add button.
               // biome-ignore lint/a11y/useKeyWithClickEvents: see above.
               <div
                 key={k}
-                class={`group relative min-h-0 overflow-hidden border-r border-b border-divider px-1 pt-0.5 transition-colors [&:nth-child(7n)]:border-r-0 ${isToday ? 'bg-accent-soft ring-1 ring-inset ring-accent' : !inMonth ? 'bg-panel' : [0, 6].includes(new Date(d).getDay()) ? 'bg-hover/50' : ''} ${overDay === k ? 'bg-accent-soft' : ''} ${pickedDay != null && isSameDay(d, pickedDay) ? 'ring-1 ring-inset ring-accent/50' : ''}`}
+                class={`group relative min-h-0 overflow-hidden border-r border-b border-divider px-1.5 pt-1.5 pb-1 transition-colors [&:nth-child(7n)]:border-r-0 ${
+                  isToday
+                    ? 'bg-accent-soft/55 ring-1 ring-inset ring-accent'
+                    : !inMonth
+                      ? 'bg-panel/80'
+                      : isWeekend
+                        ? 'bg-hover/35'
+                        : ''
+                } ${overDay === k ? 'bg-accent-soft' : ''} ${pickedDay != null && isSameDay(d, pickedDay) && !isToday ? 'ring-1 ring-inset ring-accent/60' : ''}`}
                 onDragOver={(e) => {
                   if (!dnd.dragId) return;
                   e.preventDefault();
@@ -487,45 +502,52 @@ function MonthGrid({
                   setOverDay(null);
                 }}
               >
-                <div class="flex items-center justify-between">
+                <div class="mb-1 flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => onPickDay(d)}
                     aria-label={`Open ${formatDateLong(d)}`}
-                    class={`inline-flex h-[23px] min-w-[26px] items-center justify-center rounded-[6px] px-1 text-[13px] font-medium tabular-nums hover:bg-hover ${isToday ? 'bg-accent font-semibold text-elevated hover:bg-accent' : inMonth ? 'text-ink' : 'text-mute opacity-40'}`}
+                    class={`inline-flex h-[22px] min-w-[24px] items-center justify-center rounded-[6px] px-1.5 text-[12.5px] font-semibold tabular-nums transition-colors ${
+                      isToday
+                        ? 'bg-accent text-on-inverse hover:opacity-90'
+                        : inMonth
+                          ? 'text-ink hover:bg-hover'
+                          : 'text-mute opacity-55 hover:bg-hover hover:opacity-90'
+                    }`}
                   >
                     {new Date(d).getDate()}
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`Add task on ${formatDateLong(d)}`}
-                    class="inline-flex size-6 items-center justify-center rounded-sm text-mute opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-ink focus-visible:opacity-100"
-                    onClick={() => newTask({ dueAt: d, allDay: true })}
-                  >
-                    <Icon name="plus" size={13} />
-                  </button>
-                </div>
-                <ul class="space-y-0.5">
-                  {list.slice(0, chipLimit).map((t) => (
-                    <li key={t.id}>
-                      <Chip task={t} dnd={dnd} />
-                    </li>
-                  ))}
-                  {list.length > chipLimit && (
-                    <li>
+                  {isToday && <span class="text-[11px] font-semibold text-accent">Today</span>}
+                  <div class="ml-auto flex items-center gap-1">
+                    {overflow > 0 && (
                       <button
                         type="button"
                         data-more-trigger={k}
-                        class="block h-3.5 px-1 text-xs leading-[14px] text-secondary hover:text-ink hover:underline"
+                        class="rounded px-1 text-[11px] leading-4 font-semibold text-accent transition-colors hover:bg-accent-soft hover:underline"
                         onClick={(e) => {
                           e.stopPropagation();
                           onPickDay(d);
                         }}
                       >
-                        +{list.length - chipLimit} more
+                        +{overflow} more
                       </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Add task on ${formatDateLong(d)}`}
+                      class="inline-flex size-5 items-center justify-center rounded-sm text-mute opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-ink focus-visible:opacity-100"
+                      onClick={() => newTask({ dueAt: d, allDay: true })}
+                    >
+                      <Icon name="plus" size={12} />
+                    </button>
+                  </div>
+                </div>
+                <ul class="space-y-1">
+                  {list.slice(0, chipLimit).map((t) => (
+                    <li key={t.id}>
+                      <Chip task={t} dnd={dnd} compact />
                     </li>
-                  )}
+                  ))}
                 </ul>
               </div>
             );
@@ -543,7 +565,14 @@ function DateDrawer({ day, items, close }: { day: number; items: Task[]; close: 
     items.filter((t) => !eventOf(t) && (filter === '*' || (categoryOf(t)?.id ?? '') === filter)),
     'due',
   );
-  const options = [{ id: '*', name: 'All categories' }, ...state.value.categories, { id: '', name: 'Uncategorised' }];
+  const options = [
+    { id: '*', name: 'All categories', color: '' },
+    ...state.value.categories.map((c) => ({ id: c.id, name: c.name, color: categoryColorVar(c) })),
+    { id: '', name: 'Uncategorised', color: 'var(--mute)' },
+  ];
+  const activeOption = options.find((o) => o.id === filter) ?? options[0];
+  const accountMap = new Map(accounts.value.map((a) => [a.id, a]));
+  const subtitle = `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} · ${events.length} ${events.length === 1 ? 'event' : 'events'}`;
   return (
     <Dialog
       open
@@ -551,74 +580,171 @@ function DateDrawer({ day, items, close }: { day: number; items: Task[]; close: 
       onClose={close}
       className="cal-drawer"
       footer={
-        <Button variant="primary" icon="plus" onClick={() => newTask({ dueAt: day, allDay: true })}>
-          Add task
+        <Button variant="primary" icon="plus" class="h-11 w-full justify-center rounded-[12px] text-sm font-semibold" onClick={() => newTask({ dueAt: day, allDay: true })}>
+          Add task for {formatDate(day)}
         </Button>
       }
     >
-      <div class="space-y-4 p-4">
-        <div class="flex items-center justify-between gap-2 text-sm">
-          <span class="shrink-0">
-            {tasks.length} tasks · {events.length} events
-          </span>
-          <Popover
-            label="Filter tasks"
-            width={250}
-            panelClass="cal-panel overflow-y-auto!"
-            trigger={(props) => (
-              <button type="button" class="cal-trigger min-w-0" {...props}>
-                <span class="truncate">{options.find((o) => o.id === filter)?.name}</span>
-                <Icon name="chevronDown" size={16} />
-              </button>
-            )}
-          >
-            {(dismiss) =>
-              options.map((o) => (
+      <div class="space-y-5 px-5 pt-5 pb-4">
+        {/* Custom seamless header matching Category-Detail.png & Calendar-Agenda.png */}
+        <header class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="text-[22px] leading-tight font-bold tracking-[-0.02em] text-ink">{formatDateLong(day)}</h2>
+            <p class="mt-1 text-sm text-secondary tabular-nums">{subtitle}</p>
+          </div>
+          <IconButton icon="x" size="sm" label="Close" onClick={close} class="-mt-0.5 -mr-1.5 shrink-0" />
+        </header>
+
+        {/* External events as tinted cards right below the header */}
+        {events.length > 0 && (
+          <section aria-label="External calendar events" class="space-y-3">
+            {events.map((task) => {
+              const event = eventOf(task);
+              if (!event) return null;
+              const linked = state.value.tasks.find((t) => t.source === eventSource(event));
+              const account = accountMap.get(event.accountId);
+              const range = eventTimeRange(event);
+              const color = calendarColor(task);
+              const metaParts = [range, event.location].filter(Boolean);
+              return (
+                <article key={task.id} class="cal-detail-event space-y-3" style={{ '--entry': color }}>
+                  <div class="space-y-1.5">
+                    <div class="flex items-center gap-2 text-[13px] font-semibold">
+                      <span data-entry-icon="" style={{ color }} class="inline-flex shrink-0" aria-hidden="true">
+                        <Icon name="calendar" size={16} />
+                      </span>
+                      <span class="cal-entry-label min-w-0 flex-1 truncate">
+                        {providerName(event.provider)} · {event.label || event.calendarId}
+                        <span class="font-normal opacity-80"> · Read-only</span>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      class="block w-full text-left text-[17px] leading-snug font-bold text-ink [overflow-wrap:anywhere] hover:underline"
+                      onClick={() => openCalendarItem(task)}
+                    >
+                      {task.title}
+                    </button>
+                    {metaParts.length > 0 && (
+                      <p class="text-[13px] text-secondary tabular-nums [overflow-wrap:anywhere]">{metaParts.join(' · ')}</p>
+                    )}
+                    {account && <p class="text-xs text-secondary/80 [overflow-wrap:anywhere]">{account.email}</p>}
+                    {task.description && (
+                      <p class="pt-1 text-sm leading-relaxed whitespace-pre-wrap text-secondary [overflow-wrap:anywhere]">{task.description}</p>
+                    )}
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2.5">
+                    <ProviderLink event={event} />
+                    <Button
+                      variant={linked ? 'secondary' : 'primary'}
+                      class="h-10 flex-1 justify-center rounded-[10px] px-4 text-[13px] font-semibold"
+                      onClick={() => {
+                        if (linked) openCalendarItem(linked);
+                        else newTask({ title: event.title, description: event.description, ...eventTimeline(event), source: eventSource(event) });
+                      }}
+                    >
+                      {linked ? 'Linked task' : 'Create task'}
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        )}
+
+        {/* Tasks section with inline mint "All categories ⌄" filter */}
+        <section aria-label="Tasks" class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-[17px] font-bold tracking-[-0.01em] text-ink">Tasks</h3>
+            <Popover
+              label="Filter tasks"
+              width={230}
+              panelClass="cal-panel cal-menu"
+              trigger={(props) => (
                 <button
                   type="button"
-                  role="menuitemradio"
-                  aria-checked={filter === o.id}
-                  class="cal-row shrink-0 aria-checked:bg-accent-soft"
-                  key={o.id}
-                  onClick={() => {
-                    setFilter(o.id);
-                    dismiss();
-                  }}
+                  class="inline-flex min-h-8 items-center gap-1 rounded-[8px] px-2 text-[13px] font-semibold text-accent transition-colors hover:bg-accent-soft"
+                  {...props}
                 >
-                  <span class="truncate">{o.name}</span>
+                  <span class="max-w-[160px] truncate">{activeOption?.name}</span>
+                  <Icon name="chevronDown" size={14} />
                 </button>
-              ))
-            }
-          </Popover>
-        </div>
-        {![...events, ...tasks].length && <p class="text-sm text-secondary">Nothing scheduled</p>}
-        {[...events, ...tasks].map((task) => {
-          const event = eventOf(task);
-          const linked = event && state.value.tasks.find((t) => t.source === eventSource(event));
-          return (
-            <article key={task.id} class="space-y-2 border-t border-divider pt-3">
-              <div class="flex items-center gap-1">
-                <CalendarEntry full task={task} />
-                {!event && <TaskMenu calendar task={task} />}
-              </div>
-              {task.description && <p class="text-sm whitespace-pre-wrap text-secondary [overflow-wrap:anywhere]">{task.description}</p>}
-              {event && (
-                <>
-                  <ProviderLink event={event} />
-                  <Button
-                    size="sm"
+              )}
+            >
+              {(dismiss) =>
+                options.map((o) => (
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={filter === o.id}
+                    class="flex min-h-9 w-full shrink-0 items-center gap-2.5 rounded-[8px] px-2.5 text-left text-sm transition-colors hover:bg-hover aria-checked:bg-accent-soft aria-checked:text-accent"
+                    key={o.id}
                     onClick={() => {
-                      if (linked) openCalendarItem(linked);
-                      else newTask({ title: event.title, description: event.description, ...eventTimeline(event), source: eventSource(event) });
+                      setFilter(o.id);
+                      dismiss();
                     }}
                   >
-                    {linked ? 'Linked task' : 'Create task'}
-                  </Button>
-                </>
-              )}
-            </article>
-          );
-        })}
+                    {o.color ? (
+                      <span class="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: o.color }} aria-hidden="true" />
+                    ) : (
+                      <span class="size-2.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span class="min-w-0 flex-1 truncate">{o.name}</span>
+                    {filter === o.id && <Icon name="check" size={14} class="text-accent" />}
+                  </button>
+                ))
+              }
+            </Popover>
+          </div>
+
+          {tasks.length === 0 ? (
+            <div class="rounded-[12px] border border-dashed border-divider px-4 py-7 text-center">
+              <p class="text-sm font-medium text-ink">{events.length ? 'No tasks for this filter' : 'Nothing scheduled'}</p>
+              <p class="mt-1 text-xs text-secondary">
+                {filter === '*' ? 'Add a task for this date using the button below.' : 'Choose another category to see hidden tasks.'}
+              </p>
+            </div>
+          ) : (
+            <div class="space-y-2.5">
+              {tasks.map((task) => {
+                const done = isDone(task);
+                const at = task.dueAt ?? task.startAt;
+                const time = task.allDay ? 'All day' : at == null ? '' : formatTimeShort(at);
+                const catName = calendarLabel(task);
+                const color = calendarColor(task);
+                return (
+                  <article key={task.id} data-done={done ? '' : undefined} class="cal-detail-task" style={{ '--entry': color }}>
+                    <div class="flex items-center gap-3">
+                      <EntryMark task={task} />
+                      <button
+                        type="button"
+                        class="min-w-0 flex-1 text-left"
+                        onClick={() => openCalendarItem(task)}
+                      >
+                        <span class={`block text-[15px] leading-snug font-semibold text-ink [overflow-wrap:anywhere] ${done ? 'line-through' : ''}`}>
+                          <Warning task={task} />
+                          {task.title}
+                        </span>
+                        <span class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px]">
+                          <span class="cal-entry-label font-semibold [overflow-wrap:anywhere]">{catName}</span>
+                          {time && <span class="text-secondary tabular-nums">{time}</span>}
+                        </span>
+                      </button>
+                      <div class="-mr-1 shrink-0">
+                        <TaskMenu calendar task={task} />
+                      </div>
+                    </div>
+                    {task.description && (
+                      <p class="mt-2 text-[13px] leading-relaxed whitespace-pre-wrap text-secondary [overflow-wrap:anywhere] sm:pl-[30px]">
+                        {task.description}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
     </Dialog>
   );

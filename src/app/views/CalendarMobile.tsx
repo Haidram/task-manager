@@ -252,7 +252,7 @@ function AgendaRow({ entry }: { entry: Entry }) {
   const meta = [calendarLabel(task), minutes == null ? null : durationShort(minutes)].filter(Boolean).join(' · ');
   const when = minutes == null ? 'All day' : formatTimeShort(start);
   return (
-    <li class={done?"cal-entry opacity-60":"cal-entry"} style={{"--entry":calendarColor(task)}}><EntryMark task={task}/>
+    <li class="cal-entry" data-external={eventOf(task) ? '' : undefined} data-done={done ? '' : undefined} style={{ '--entry': calendarColor(task) }}><EntryMark task={task}/>
       <button
         type="button"
         class="flex min-h-[60px] min-w-0 flex-1 items-center gap-3.5 rounded-[12px] py-2 text-left focus-visible:outline-2 focus-visible:outline-ring"

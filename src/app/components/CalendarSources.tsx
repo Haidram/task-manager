@@ -4,12 +4,13 @@ import { eventSource } from '../../lib/calendar';
 import { cachedEvents, type CachedEvents, syncCalendar } from '../lib/calendar-client';
 import { CALENDAR_TTL } from '../lib/calendar-cache';
 import { calendarEpoch, calendarUser } from '../lib/calendar-privacy';
-import { eventTimeline, providerName, selectedEvent } from '../lib/calendar-view';
-import { addDays, startOfDay, startOfMonth, startOfWeek } from '../lib/dates';
+import { eventTimeline, providerColor, providerName, selectedEvent } from '../lib/calendar-view';
+import { addDays, formatTime, formatTimeShort, startOfDay, startOfMonth, startOfWeek } from '../lib/dates';
 import { accounts, loadAccounts } from '../lib/inbox';
 import { state } from '../lib/store';
 import { newTask, openTask } from '../lib/ui-state';
 import { Button, Dialog, IconButton } from '../ui/primitives';
+import { Icon } from '../ui/icons';
 
 export function visibleRange(cursor: number, view: string, weekStart: 0 | 1) {
   const start =
@@ -84,60 +85,85 @@ export function useCalendarSources(cursor: number, view: string, weekStart: 0 | 
   const data = user && ready && resultScope === scope ? enabled.flatMap((a) => (results[a.id] ? [results[a.id] as CachedEvents] : [])) : [];
   const model = useDisplay(user, enabled, resultScope === scope ? results : {}, Date.parse(range.start), Date.parse(range.end));
   const at = Math.min(...data.map((d) => d.at));
+  const isStale = data.some((d) => Date.now() - d.at >= CALENDAR_TTL);
+  const googleCount = model.active.filter((c) => c.account.provider === 'google').length;
+  const outlookCount = model.active.filter((c) => c.account.provider === 'microsoft').length;
   return {
     tasks: [...model.internal, ...model.external],
     controls: (
-      <section class="mb-3 text-sm" aria-label="Calendar sources">
-        <div class="flex min-w-0 items-center gap-2">
+      <section class="mb-2 text-sm max-md:mb-3" aria-label="Calendar sources">
+        <div class="flex min-w-0 items-center gap-2 md:gap-3">
           <SourceButton model={model} errors={errors} />
-          <div class="hidden min-w-0 flex-1 items-center gap-3 overflow-hidden md:flex">
-            {model.visible('tasks') && <span class="shrink-0 text-xs text-secondary">My tasks</span>}
-            {model.active.slice(0, 3).map((c) => (
+          <div class="hidden min-w-0 flex-1 items-center gap-3 overflow-hidden text-[13px] font-medium md:flex">
+            {model.visible('tasks') && <span class="shrink-0 text-ink">Tasks</span>}
+            {model.visible('tasks') && (googleCount > 0 || outlookCount > 0) && (
+              <span class="text-secondary" aria-hidden="true">+</span>
+            )}
+            {googleCount > 0 && (
               <span
-                key={c.key}
-                title={`${c.account.email} · ${c.label}`}
-                class="flex min-w-[60px] max-w-[26%] items-center gap-1 text-xs text-secondary"
+                class="shrink-0 truncate tabular-nums"
+                style={{ color: `light-dark(color-mix(in srgb, ${providerColor('google')} 78%, #0f1c17), ${providerColor('google')})` }}
               >
-                <span class="size-2 shrink-0 rounded-full" style={{ background: c.color }} />
-                <span class="truncate">
-                  {c.account.provider === 'google' ? 'G' : 'O'} · {c.label}
-                </span>
+                Google Calendar ({googleCount})
               </span>
-            ))}
-            {model.active.length > 3 && <span class="text-xs">+{model.active.length - 3}</span>}
+            )}
+            {outlookCount > 0 && (
+              <span
+                class="shrink-0 truncate tabular-nums"
+                style={{ color: `light-dark(color-mix(in srgb, ${providerColor('microsoft')} 78%, #0f1c17), ${providerColor('microsoft')})` }}
+              >
+                Outlook ({outlookCount})
+              </span>
+            )}
           </div>
-          <div class="ml-auto text-xs text-secondary" role="status">
-            {loading ? 'Syncing…' : data.length ? <SyncTime at={at} /> : enabled.length ? 'No data' : 'Local only'}
+          <div class="ml-auto flex shrink-0 items-center gap-1 md:gap-2">
+            <div class={`flex items-center gap-1.5 text-xs ${isStale ? 'text-warning' : 'text-secondary'}`} role="status">
+              {loading ? (
+                <span class="inline-flex items-center gap-1.5">Syncing…</span>
+              ) : data.length ? (
+                <SyncTime at={at} />
+              ) : enabled.length ? (
+                'No data'
+              ) : (
+                'Local only'
+              )}
+            </div>
+            <IconButton
+              label="Refresh calendars"
+              icon="refresh"
+              size="sm"
+              class={`size-9 rounded-[9px] border border-divider bg-elevated max-md:size-11 ${loading ? '[&_svg]:motion-safe:animate-spin' : ''}`}
+              disabled={loading || !ready || !user || !enabled.length}
+              onClick={() => void refresh(true)}
+            />
           </div>
-          <IconButton
-            label="Refresh calendars"
-            icon="refresh"
-            class="max-md:size-11"
-            disabled={loading || !ready || !user || !enabled.length}
-            onClick={() => void refresh(true)}
-          />
         </div>
-        {data.some((d) => Date.now() - d.at >= CALENDAR_TTL) && (
-          <p role="status" class="text-xs text-secondary">
+        {isStale && (
+          <p role="status" class="mt-1 flex items-center gap-1.5 text-xs text-secondary">
+            <Icon name="alert" size={12} class="text-warning" />
             Showing stale calendar data.
           </p>
         )}
         {data.some((d) => d.partial) && (
-          <p role="status" class="text-xs text-secondary">
+          <p role="status" class="mt-1 text-xs text-secondary">
             Some calendars or events exceed the request limit. Select a smaller date range.
           </p>
         )}
         {data.some((d) => !d.persistent) && (
-          <p role="status" class="text-xs text-secondary">
+          <p role="status" class="mt-1 text-xs text-secondary">
             Browser storage is full or unavailable. Events are available for this visit.
           </p>
         )}
         {Object.entries(errors).map(([id, message]) => (
-          <p key={id} role="alert" class="text-sm text-danger [overflow-wrap:anywhere]">
+          <p key={id} role="alert" class="mt-1 text-xs text-danger [overflow-wrap:anywhere]">
             {message}
           </p>
         ))}
-        {ready && !user && <p role="alert">Calendar session could not be verified. Reload or sign in again.</p>}
+        {ready && !user && (
+          <p role="alert" class="mt-1 text-xs text-danger">
+            Calendar session could not be verified. Reload or sign in again.
+          </p>
+        )}
 
         {resultScope === scope && <CalendarEventDialog />}
       </section>
@@ -153,21 +179,61 @@ function SyncTime({ at }: { at: number }) {
   }, []);
   const minutes = Math.max(0, Math.floor((now - at) / 60000));
   const exact = new Date(at).toLocaleString();
+  const relative =
+    minutes < 1
+      ? 'just now'
+      : minutes < 60
+        ? `${minutes}m ago`
+        : minutes < 1440
+          ? `${Math.floor(minutes / 60)}h ago`
+          : `${Math.floor(minutes / 1440)}d ago`;
   return (
-    <button type="button" class="group relative" title={exact}>
+    <button
+      type="button"
+      class="group relative rounded-md px-1.5 py-1 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
+      title={exact}
+    >
       <span class="sr-only">Last synchronized </span>
-      {minutes < 1
-        ? 'Just now'
-        : minutes < 60
-          ? `${minutes}m ago`
-          : minutes < 1440
-            ? `${Math.floor(minutes / 60)}h ago`
-            : `${Math.floor(minutes / 1440)}d ago`}
-      <span class="absolute top-full right-0 z-30 hidden w-max rounded-md border border-divider bg-elevated p-2 shadow-float group-hover:block group-focus:block">
-        {exact}
+      <span class="whitespace-nowrap tabular-nums">
+        {relative === 'just now' ? (
+          <>
+            <span class="max-md:hidden">Synced just now</span>
+            <span class="md:hidden">Just now</span>
+          </>
+        ) : (
+          <>
+            <span class="max-md:hidden">Synced </span>
+            {relative}
+          </>
+        )}
+      </span>
+      <span
+        role="tooltip"
+        class="pointer-events-none absolute top-full right-0 z-30 mt-1 hidden w-max whitespace-nowrap rounded-[8px] border border-divider bg-elevated px-2.5 py-1.5 text-xs text-ink shadow-float group-hover:block group-focus-visible:block"
+      >
+        Last synced: {exact}
       </span>
     </button>
   );
+}
+
+export function eventTimeRange(event: import('../../lib/calendar').CalendarEvent): string {
+  if (event.allDay) return `${event.start} – ${event.end} (all day)`;
+  const start = Date.parse(event.start);
+  const end = Date.parse(event.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return '';
+  const startPeriod = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).formatToParts(start).find((p) => p.type === 'dayPeriod')?.value;
+  const endPeriod = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).formatToParts(end).find((p) => p.type === 'dayPeriod')?.value;
+  if (startPeriod && startPeriod === endPeriod) {
+    const startClock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+      .formatToParts(start)
+      .filter((p) => p.type !== 'dayPeriod')
+      .map((p) => p.value)
+      .join('')
+      .trim();
+    return `${startClock} – ${formatTime(end)}`;
+  }
+  return `${formatTimeShort(start)} – ${formatTimeShort(end)}`;
 }
 
 function CalendarEventDialog() {
@@ -175,6 +241,8 @@ function CalendarEventDialog() {
   if (!event || !calendarUser.value) return null;
   const source = eventSource(event);
   const linked = state.value.tasks.find((t) => t.source === source);
+  const account = accounts.value.find((a) => a.id === event.accountId);
+  const color = event.color || providerColor(event.provider);
   const close = () => {
     selectedEvent.value = null;
   };
@@ -184,62 +252,110 @@ function CalendarEventDialog() {
       title={event.title}
       onClose={close}
       footer={
-        linked ? (
-          <Button
-            onClick={() => {
-              close();
-              openTask(linked.id);
-            }}
-          >
-            Linked task{linked.deletedAt ? ' (in Trash)' : ''}
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            onClick={() => {
-              close();
-              newTask({ title: event.title, description: event.description, ...eventTimeline(event), source });
-            }}
-          >
-            Create Task
-          </Button>
-        )
+        <>
+          <ProviderLink event={event} compact />
+          {linked ? (
+            <Button
+              onClick={() => {
+                close();
+                openTask(linked.id);
+              }}
+            >
+              Linked task{linked.deletedAt ? ' (in Trash)' : ''}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              onClick={() => {
+                close();
+                newTask({ title: event.title, description: event.description, ...eventTimeline(event), source });
+              }}
+            >
+              Create Task
+            </Button>
+          )}
+        </>
       }
     >
-      <div class="space-y-3 p-4 [overflow-wrap:anywhere]">
-        <p>
-          {providerName(event.provider)} · {event.label} · {accounts.value.find((a) => a.id === event.accountId)?.email}
-        </p>
-        <ProviderLink event={event} />
-        <p>
-          {event.allDay
-            ? `${event.start} – ${event.end} (all day; end exclusive)`
-            : `${new Date(event.start).toLocaleString()} – ${new Date(event.end).toLocaleString()}`}
-        </p>
-        <p class="text-xs text-secondary">
-          {event.allDay ? 'All-day calendar dates' : `Times shown in ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}. Read-only event. Created
-          tasks are independent.
-        </p>
-        <p class="text-sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {event.description}
-        </p>
+      <div class="space-y-4 px-5 py-4 [overflow-wrap:anywhere]">
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+          <span
+            class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
+            style={{
+              borderColor: `color-mix(in srgb, ${color} 35%, transparent)`,
+              backgroundColor: `color-mix(in srgb, ${color} 12%, var(--elevated))`,
+              color: 'var(--ink)',
+            }}
+          >
+            <span class="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
+            {event.provider === 'google' ? 'G' : 'O'} · {event.label || event.calendarId}
+          </span>
+          <span class="text-xs text-secondary">{providerName(event.provider)}</span>
+          {account && <span class="text-xs text-mute">· {account.email}</span>}
+        </div>
+        <div class="space-y-2 rounded-[10px] border border-divider bg-panel px-3.5 py-3 text-sm">
+          <div class="flex items-start gap-2.5">
+            <Icon name="clock" size={15} class="mt-0.5 text-secondary" />
+            <div class="min-w-0">
+              <p class="font-medium tabular-nums">
+                {event.allDay
+                  ? `${event.start} – ${event.end} (all day; end exclusive)`
+                  : `${new Date(event.start).toLocaleString()} – ${new Date(event.end).toLocaleString()}`}
+              </p>
+              <p class="mt-0.5 text-xs text-secondary">
+                {event.allDay ? 'All-day calendar dates' : `Times shown in ${Intl.DateTimeFormat().resolvedOptions().timeZone}`} · Read-only event
+              </p>
+            </div>
+          </div>
+          {event.location && (
+            <div class="flex items-start gap-2.5 border-t border-divider pt-2">
+              <Icon name="flag" size={15} class="mt-0.5 text-secondary" />
+              <p class="min-w-0 text-sm text-ink">{event.location}</p>
+            </div>
+          )}
+        </div>
+        {event.description && (
+          <div class="space-y-1">
+            <p class="text-xs font-medium text-secondary">Description</p>
+            <p class="text-sm leading-relaxed text-ink" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {event.description}
+            </p>
+          </div>
+        )}
+        <p class="text-xs text-mute">Created tasks are independent and do not modify the original calendar event.</p>
       </div>
     </Dialog>
   );
 }
 
-export function ProviderLink({ event }: { event: import('../../lib/calendar').CalendarEvent }) {
+export function ProviderLink({ event, compact = false }: { event: import('../../lib/calendar').CalendarEvent; compact?: boolean }) {
   const google = event.provider === 'google';
   const fallback = google
     ? `https://calendar.google.com/calendar/u/0/r/day/${event.start.slice(0, 10).replaceAll('-', '/')}`
     : `https://outlook.office.com/calendar/item/${encodeURIComponent(event.id)}`;
   const safe = event.link && /^https:\/\/(calendar\.google\.com|www\.google\.com|outlook\.(office365|office|live)\.com)\//i.test(event.link);
-  return (
-    <div class="text-sm [overflow-wrap:anywhere]">
-      {event.location && <p>{event.location}</p>}
-      <a class="font-medium underline" href={safe ? event.link : fallback} target="_blank" rel="noopener noreferrer">
-        Open in {google ? 'Google' : 'Outlook'} ↗
+  const href = safe ? event.link : fallback;
+  const label = `Open in ${google ? 'Google' : 'Outlook'} ↗`;
+  if (compact) {
+    return (
+      <a
+        class="mr-auto inline-flex h-10 items-center gap-1.5 rounded-sm border border-divider bg-elevated px-3.5 text-sm font-medium text-ink transition-colors hover:bg-hover"
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {label}
       </a>
-    </div>
+    );
+  }
+  return (
+    <a
+      class="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-[10px] border border-divider bg-elevated px-4 text-[13px] font-semibold text-ink whitespace-nowrap transition-colors hover:bg-hover"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {label}
+    </a>
   );
 }

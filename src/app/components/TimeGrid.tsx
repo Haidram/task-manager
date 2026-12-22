@@ -62,6 +62,8 @@ export interface TimeGridProps {
   framed?: boolean;
   /** Height of the grid in px. Defaults to 508. */
   height?: number;
+  /** Optional CSS height class overriding the inline pixel height (e.g. viewport-adaptive desktop grids). */
+  heightClass?: string;
   /** Scroll to this block and flash it. Bump `seq` to repeat for the same block. */
   highlight?: { id: string; seq: number } | null;
 }
@@ -355,7 +357,10 @@ export function TimeGrid(props: TimeGridProps) {
   const ghostLen = ghostSpan ? Math.round((ghostSpan.end - ghostSpan.start) / MINUTE) : (dragGhost?.estimateMin ?? 60);
 
   return (
-    <div class={`relative w-full overflow-hidden bg-elevated ${props.framed === false ? '' : 'rounded-[16px] border border-divider'}`} style={{ height: px(props.height ?? 508) }}>
+    <div
+      class={`relative w-full overflow-hidden bg-elevated ${props.framed === false ? '' : 'rounded-[16px] border border-divider'} ${props.heightClass ?? ''}`}
+      style={props.heightClass ? undefined : { height: px(props.height ?? 508) }}
+    >
       <div ref={scroller} class="size-full overflow-auto overscroll-contain" style={narrow ? { scrollSnapType: 'x mandatory', scrollPaddingLeft: px(GUTTER) } : undefined}>
         <div style={{ width: innerWidth }}>
           {/* Header and all-day row stay in the scroller so columns always line up. */}
@@ -365,7 +370,7 @@ export function TimeGrid(props: TimeGridProps) {
                 {tz}
               </div>
               {days.map((d, i) => (
-                <div key={d} class={`flex min-w-0 items-center border-l border-divider px-3 text-sm font-semibold tabular-nums ${i === todayIndex ? 'text-accent' : 'text-secondary'}`} style={{ scrollSnapAlign: narrow ? 'start' : undefined }}>
+                <div key={d} class={`flex min-w-0 items-center border-l border-divider px-3 text-sm font-semibold tabular-nums ${i === todayIndex ? 'bg-accent-soft/70 text-accent' : 'text-secondary'}`} style={{ scrollSnapAlign: narrow ? 'start' : undefined }}>
                   <button type="button" class="h-full w-full truncate text-left hover:underline" onClick={()=>props.onPickDay(d)}>
                     {formatWeekday(d, days.length === 1 ? 'long' : 'short')} {new Date(d).getDate()}
                   </button>
@@ -530,22 +535,32 @@ interface EventBlockProps {
 
 function EventBlock({ block, top, height, dimmed, wide: wideProp, flash, tabIndex, onPointerDown, onResizeStart, onFocus, onKeyDown, onClick }: EventBlockProps) {
   const { task, start, end, lane, lanes } = block;
-  const color=calendarColor(task);
-  const tall=height>=34;
-  const label=calendarLabel(task);
-  const done=isDone(task);
-  return <div style={blockStyle(top,height,lane,lanes,color)} class={`absolute z-[5] overflow-hidden rounded-[6px] border-l-[3px] select-none hover:z-20 focus-within:z-20 focus-within:ring-2 focus-within:ring-accent ${dimmed?'opacity-40':''} ${done?'opacity-60':''} ${flash?'z-20 ring-2 ring-accent':''}`}>
-    <span class="absolute left-1 top-0 z-10 flex min-h-4 items-center"><EntryMark task={task}/></span>
-    <button type="button" data-block={task.id} tabIndex={tabIndex}
-    aria-label={`${task.title}, ${formatWeekday(start,'long')} ${rangeLabel(start,end)}, ${label}${done?', done':''}`}
-    title={`${label} · ${task.title} · ${rangeLabel(start,end)}`}
-    class={`flex h-full w-full min-w-0 flex-col pl-6 pr-1 text-left ${flash?'ring-accent ':''}${eventOf(task)?'cursor-pointer':'cursor-grab active:cursor-grabbing'}`}
-    onPointerDown={onPointerDown} onFocus={onFocus} onKeyDown={onKeyDown} onClick={onClick}>
-    {tall&&<span class="flex w-full justify-between gap-1 text-[11px] leading-[14px] text-secondary"><span class="truncate">{label}</span><span class="shrink-0">{wideProp&&lanes===1?rangeLabel(start,end):formatTime(start)}</span></span>}
-    <span class={`w-full text-xs leading-4 font-semibold text-ink [overflow-wrap:anywhere] ${!tall?'truncate ':''}${done?'line-through':''}`}><Warning task={task}/>{!tall&&<span class="text-[10px] text-secondary">{label} · </span>}{task.title}</span>
-    {!eventOf(task)&&<span aria-hidden="true" class="absolute inset-x-0 bottom-0 h-1 cursor-ns-resize touch-none" onPointerDown={onResizeStart}/>}
-    </button>
-  </div>
+  const external = eventOf(task);
+  const color = calendarColor(task);
+  const tall = height >= 34;
+  const label = calendarLabel(task);
+  const done = isDone(task);
+  const style = external
+    ? { ...blockStyle(top, height, lane, lanes, color), borderColor: `color-mix(in srgb, ${color} 28%, transparent)`, borderLeftColor: color }
+    : blockStyle(top, height, lane, lanes, color);
+  return (
+    <div
+      data-external={external ? '' : undefined}
+      style={style}
+      class={`absolute z-[5] overflow-hidden rounded-[6px] ${external ? 'border ' : ''}border-l-[3px] select-none hover:z-20 focus-within:z-20 focus-within:ring-2 focus-within:ring-accent ${dimmed ? 'opacity-40' : ''} ${done ? 'opacity-60' : ''} ${flash ? 'z-20 ring-2 ring-accent' : ''}`}
+    >
+      <span class={`absolute left-1 z-10 flex min-h-4 items-center ${tall ? 'top-1' : 'top-0.5'}`}><EntryMark task={task} /></span>
+      <button type="button" data-block={task.id} tabIndex={tabIndex}
+        aria-label={`${task.title}, ${formatWeekday(start, 'long')} ${rangeLabel(start, end)}, ${label}${done ? ', done' : ''}`}
+        title={`${label} · ${task.title} · ${rangeLabel(start, end)}`}
+        class={`flex h-full w-full min-w-0 flex-col py-0.5 pr-1.5 pl-6 text-left ${flash ? 'ring-accent ' : ''}${external ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
+        onPointerDown={onPointerDown} onFocus={onFocus} onKeyDown={onKeyDown} onClick={onClick}>
+        {tall && <span class="flex w-full justify-between gap-1 text-[11px] leading-[14px] text-secondary"><span class="truncate font-medium">{label}</span><span class="shrink-0 tabular-nums">{wideProp && lanes === 1 ? rangeLabel(start, end) : formatTime(start)}</span></span>}
+        <span class={`w-full text-xs leading-4 font-semibold text-ink [overflow-wrap:anywhere] ${!tall ? 'truncate ' : ''}${done ? 'line-through' : ''}`}><Warning task={task} />{!tall && <span class="text-[10px] font-medium text-secondary">{label} · </span>}{task.title}</span>
+        {!external && <span aria-hidden="true" class="absolute inset-x-0 bottom-0 h-1 cursor-ns-resize touch-none" onPointerDown={onResizeStart} />}
+      </button>
+    </div>
+  );
 }
 
 function GhostBlock({ top, height, title, label, color = 'var(--accent)' }: { top: number; height: number; title: string; label: string; color?: string }) {
