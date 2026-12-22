@@ -99,6 +99,18 @@ describe('provider adapters', () => {
     expect(result.partial).toBe(true); expect(calls.length).toBe(12); expect(calls[1]).toContain('singleEvents=true');
     expect(result.calendars[0]?.events[0]?.title).toBe('Review'); expect(rowsWritten()).toBe(before);
   });
+  test('calendar discovery only requests provider metadata and writes no rows', async () => {
+    const fetcher = vi.fn(async () => Response.json({ items: [{ id: 'c', summary: 'Main' }] }));
+    vi.stubGlobal('fetch', fetcher);
+    const before = rowsWritten();
+    await expect(fetchCalendars(account, 'https://example.com')).resolves.toEqual({
+      calendars: [{ id: 'c', name: 'Main', events: [] }],
+      partial: false,
+    });
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('calendarList'), expect.anything());
+    expect(rowsWritten()).toBe(before);
+  });
+
   test('revocation and throttling return actionable errors with backoff', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 403 })));
     await expect(fetchCalendars(account, 'https://example.com', range)).rejects.toMatchObject({ status: 403 });

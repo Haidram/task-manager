@@ -297,11 +297,10 @@ function Topbar({ page }: { page: PageKey }) {
         type="button"
         onClick={() => (paletteOpen.value = true)}
         class="flex h-11 min-w-0 flex-1 items-center gap-3 max-sm:hidden rounded-sm border border-divider bg-elevated px-4 text-sm text-mute transition-colors hover:border-[color-mix(in_oklab,var(--divider),var(--ink)_25%)] sm:max-w-xl"
-        aria-label="Search tasks and commands"
       >
         <Icon name="search" size={18} />
         <span class="flex-1 truncate text-left">Search tasks, categories, commands…</span>
-        <span class="hidden items-center gap-0.5 sm:flex">
+        <span aria-hidden="true" class="hidden items-center gap-0.5 sm:flex">
           <Kbd>Ctrl</Kbd>
           <Kbd>K</Kbd>
         </span>

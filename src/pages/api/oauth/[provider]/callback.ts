@@ -4,7 +4,7 @@ import type { OAuth2Tokens } from 'arctic';
 import { createSession, getUser, isAllowed, upsertUser } from '../../../../server/auth';
 import { encrypt, newId } from '../../../../server/crypto';
 import { db, now } from '../../../../server/db';
-import { type AccountRow, Budget, SUBREQUEST_BUDGET, syncAccount } from '../../../../server/mail';
+import { type AccountRow, Budget, RECONNECT, SUBREQUEST_BUDGET, syncAccount } from '../../../../server/mail';
 import { clientIp, LIMITS, rateLimit } from '../../../../server/ratelimit';
 import { client, fetchIdentity, isProvider, OAUTH_COOKIE, type Provider, type Purpose, safeNext } from '../../../../server/oauth';
 
@@ -88,7 +88,7 @@ export const GET: APIRoute = async (ctx) => {
     if (!tokens.hasRefreshToken() && !account.refresh_token) return ctx.redirect('/app/settings?error=no_refresh');
     const d = await db();
     await d.batch([
-      d.prepare('UPDATE mail_accounts SET access_token = ?, refresh_token = ?, expires_at = ? WHERE id = ? AND user_id = ?').bind(await encrypt(tokens.accessToken()), tokens.hasRefreshToken() ? await encrypt(tokens.refreshToken()) : account.refresh_token, tokens.accessTokenExpiresAt().getTime(), account.id, user.id),
+      d.prepare('UPDATE mail_accounts SET access_token = ?, refresh_token = ?, expires_at = ?, last_error = CASE WHEN last_error = ? THEN NULL ELSE last_error END WHERE id = ? AND user_id = ?').bind(await encrypt(tokens.accessToken()), tokens.hasRefreshToken() ? await encrypt(tokens.refreshToken()) : account.refresh_token, tokens.accessTokenExpiresAt().getTime(), RECONNECT, account.id, user.id),
       d.prepare('INSERT INTO integration_settings (account_id, calendar_enabled, calendar_authorized) VALUES (?, 1, 1) ON CONFLICT(account_id) DO UPDATE SET calendar_enabled = 1, calendar_authorized = 1').bind(account.id),
     ]);
     return ctx.redirect('/app/settings?connected=calendar');

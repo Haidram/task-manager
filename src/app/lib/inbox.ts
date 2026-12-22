@@ -55,6 +55,8 @@ export const PROVIDER_LABEL: Record<MailProvider, string> = { google: 'Gmail', m
 export const accounts = signal<MailAccount[]>([]);
 export const available = signal<Record<MailProvider, boolean>>({ google: false, microsoft: false });
 export const accountsLoaded = signal(false);
+export const accountsError = signal<string | null>(null);
+export const syncingAccount = signal<string | null>(null);
 export const items = signal<InboxItem[]>([]);
 export const counts = signal<Record<ItemStatus, number>>({ new: 0, converted: 0, archived: 0 });
 export const inboxLoading = signal(false);
@@ -83,6 +85,7 @@ export function connectUrl(provider: MailProvider, next = '/app/inbox'): string 
 }
 
 export async function loadAccounts() {
+  accountsError.value = null;
   try {
     const data = await api<{ user: { id: string }; accounts: MailAccount[]; available: Record<MailProvider, boolean> }>('/api/integrations');
     if (data.user?.id) verifyCalendarUser(data.user.id);
@@ -91,7 +94,9 @@ export async function loadAccounts() {
     available.value = data.available;
   } catch (err) {
     calendarUser.value = null;
-    inboxError.value = err instanceof Error ? err.message : 'Could not load mailboxes.';
+    const message = err instanceof Error ? err.message : 'Could not load connected accounts.';
+    inboxError.value = message;
+    accountsError.value = message;
   } finally {
     accountsLoaded.value = true;
   }
@@ -125,9 +130,9 @@ function setNewCount(n: number) {
 }
 
 /** The sidebar badge: a counts-only request, cached briefly in sessionStorage. */
-export async function loadBadge() {
+export async function loadBadge(force = false) {
   const cached = readStamp<number>('tm:inbox-badge');
-  if (cached && Date.now() - cached.at < BADGE_TTL_MS && typeof cached.v === 'number') {
+  if (!force && cached && Date.now() - cached.at < BADGE_TTL_MS && typeof cached.v === 'number') {
     counts.value = { ...counts.value, new: cached.v };
     return;
   }
@@ -161,32 +166,37 @@ const MAX_SYNC_ROUNDS = 4;
  * page open isn't sent at all within 2 minutes of the last one in this tab. When the server stops early (`more`),
  * the next round continues; only the first round is forced, so finished mailboxes aren't fetched again.
  */
-export async function syncInbox(opts: { force?: boolean; status?: ItemStatus; quiet?: boolean; auto?: boolean } = {}) {
+export async function syncInbox(opts: { force?: boolean; status?: ItemStatus; quiet?: boolean; auto?: boolean; accountId?: string } = {}) {
   if (syncing.value) return;
   const last = readStamp<null>('tm:inbox-synced');
   if (opts.auto && last && Date.now() - last.at < AUTO_SYNC_MS) return;
   syncing.value = true;
+  syncingAccount.value = opts.accountId ?? null;
   try {
     let added = 0;
     let synced = 0;
     let errors = 0;
+    let more = false;
     for (let round = 0; round < MAX_SYNC_ROUNDS; round++) {
       const res = await api<{ synced: number; added: number; more?: boolean; errors: { email: string; error: string }[] }>('/api/inbox/sync', {
         method: 'POST',
-        body: JSON.stringify({ force: !!opts.force && round === 0 }),
+        body: JSON.stringify({ force: !!opts.force && (round === 0 || !!opts.accountId), accountId: opts.accountId }),
       });
       for (const e of res.errors) toast(`${e.email}: ${e.error}`, { kind: 'error' });
       added += res.added;
       synced += res.synced;
       errors += res.errors.length;
-      if (!res.more) break;
+      more = !!res.more;
+      if (!more) break;
     }
-    writeStamp('tm:inbox-synced', null);
+    if (!opts.accountId) writeStamp('tm:inbox-synced', null);
+    if (opts.accountId && more) toast('Email sync is incomplete. Use Sync Now to continue.');
     if (!opts.quiet && synced > 0 && !errors) toast(added ? `${added} new message${added === 1 ? '' : 's'} imported` : 'Inbox is up to date');
-    await Promise.all([loadInbox(opts.status ?? 'new'), loadAccounts()]);
+    await Promise.all([opts.accountId ? (added ? loadBadge(true) : undefined) : loadInbox(opts.status ?? 'new'), loadAccounts()]);
   } catch (err) {
     if (!opts.quiet) toast(err instanceof Error ? err.message : 'Sync failed. Try again.', { kind: 'error' });
   } finally {
+    syncingAccount.value = null;
     syncing.value = false;
   }
 }

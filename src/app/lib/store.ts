@@ -543,6 +543,7 @@ if (typeof window !== 'undefined') {
     }
     if (adopting) return;
     if (collectChanges(value, known, pending)) pendingMeta = true;
+    if (cursor != null && (pending.size || pendingMeta) && syncStatus.peek() === 'saved') syncStatus.value = 'saving';
     persist();
     if (cursor != null) scheduleFlush();
   });
@@ -1051,7 +1052,6 @@ export function updateSettings(patch: Partial<Settings>) {
   commit(null, (d) => {
     d.settings = { ...d.settings, ...patch, notify: { ...d.settings.notify, ...(patch.notify ?? {}) } };
   });
-  if (currentUser && cursor != null && pendingMeta && syncStatus.value === 'saved') syncStatus.value = 'saving';
   if (patch.theme) applyTheme(patch.theme);
 }
 

@@ -3,20 +3,23 @@
 /* App colour roles. Light values first, dark second (see DESIGN.md → Application screens). */
 :root {
   color-scheme: light dark;
-  --surface: light-dark(#f3f7f5, #0c1413);
+  --surface: light-dark(#f3f7f5, #0b1413);
   --panel: light-dark(#ffffff, #101b19);
   --elevated: light-dark(#ffffff, #15211f);
   --hover: light-dark(#e9f1ed, #1c2b28);
-  --ink: light-dark(#11201a, #f3f7f5);
-  --secondary: light-dark(#4b5f56, #a2b4af);
+  --ink: light-dark(#11201a, #f0f6f3);
+  --secondary: light-dark(#4b5f56, #b4c5c0);
   --mute: light-dark(#62766d, #82958f);
-  --divider: light-dark(#dbe7e1, #293937);
-  --ring: light-dark(#0b7a4b, #64e7b5);
-  --brand: light-dark(#0e8150, #64e7b5);
+  --divider: light-dark(#dbe7e1, #354440);
+  --control-border: light-dark(#647872, #647872);
+  --ring: light-dark(#0b7a4b, #75e5be);
+  --brand: light-dark(#0b7347, #75e5be);
   --brand-hover: light-dark(#0b6e44, #82f0c5);
-  --accent: light-dark(#0b7347, #64e7b5);
+  --accent: light-dark(#0b7347, #75e5be);
   --accent-soft: light-dark(#e1f4ea, #123b30);
-  --danger: light-dark(#cc2338, #ff7180);
+  --danger: light-dark(#9f2031, #ffadb5);
+  --danger-button: #b42336;
+  --danger-outline: light-dark(var(--danger-button), color-mix(in srgb, var(--danger-button) 75%, var(--danger)));
   --danger-soft: light-dark(#ffeced, #34161b);
   --warning: light-dark(#a05700, #f8c477);
   --warning-soft: light-dark(#fff2de, #2f2410);
@@ -59,10 +62,13 @@
   --color-secondary: var(--secondary);
   --color-mute: var(--mute);
   --color-divider: var(--divider);
+  --color-control-border: var(--control-border);
   --color-ring: var(--ring);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
+  --color-danger-button: var(--danger-button);
+  --color-danger-outline: var(--danger-outline);
   --color-danger-soft: var(--danger-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
@@ -168,6 +174,9 @@
   /* Reserve room for the bottom tabs (64px) plus whatever action floats above them, so nothing stays covered. */
   main.app-main { padding-bottom: calc(64px + 24px + env(safe-area-inset-bottom)); }
   main.app-main[data-mobile-action="inline"] { padding-bottom: calc(64px + 60px + 24px + env(safe-area-inset-bottom)); }
+  html:has(.settings-page) { scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  /* Keep the tabs from reappearing over a form button between pointer down and click. */
+  html:has(.settings-page form:is(:focus-within, :active)) [data-tabbar] { display: none; }
   /* Toasts sit above the tabs instead of over them. */
   [data-toaster] { bottom: calc(64px + env(safe-area-inset-bottom)); }
   /* …and above the inline Add task row or the bulk bar, so Undo never covers them. */
@@ -294,8 +303,16 @@
     text-align: left;
   }
   .settings-page .filter-choice .entry-choice strong { text-align: left; }
-  .settings-page button[aria-haspopup="listbox"] { min-height: 44px; }
-  .settings-page :is(button[aria-haspopup="listbox"], .entry-choice):focus-visible {
+  .settings-page :is(.field:not([aria-invalid="true"]):not(:focus-visible), [role="radiogroup"], button.border-divider) {
+    border-color: var(--control-border);
+  }
+  .settings-page :is(.field, button.border-divider, button[aria-haspopup], label:has(input[role="switch"])) {
+    min-height: 44px;
+  }
+  .settings-page :is(button[aria-haspopup]:has(> svg:only-child), label:has(input[role="switch"])) {
+    min-width: 44px;
+  }
+  .settings-page :is(.field, button[aria-haspopup="listbox"], .entry-choice):focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }

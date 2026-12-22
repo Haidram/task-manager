@@ -4,7 +4,7 @@ import { db, now } from '../../../server/db';
 import { error, json, readJson, sameOrigin } from '../../../server/http';
 import { LIMITS, rateLimit, tooManyRequests } from '../../../server/ratelimit';
 import { type AccountRow, Budget, syncAccount } from '../../../server/mail';
-import { ACCOUNT_SELECT } from '../../../server/accounts';
+import { ACCOUNT_SELECT, ownedAccount } from '../../../server/accounts';
 
 export const prerender = false;
 
@@ -21,10 +21,18 @@ export const POST: APIRoute = async (ctx) => {
   if (user instanceof Response) return user;
   const wait = await rateLimit(`sync:${user.id}`, LIMITS.sync.limit, LIMITS.sync.windowMs);
   if (wait) return tooManyRequests(wait);
-  const body = await readJson<{ force?: boolean }>(ctx);
-  const d = await db();
-  const rows = await d.prepare(`${ACCOUNT_SELECT} WHERE a.user_id = ?`).bind(user.id).all<AccountRow>();
-  const due = rows.results.filter((a) => a.email_enabled !== 0 && (body?.force || !a.last_sync_at || now() - a.last_sync_at > MIN_INTERVAL_MS));
+  const body = await readJson<{ force?: boolean; accountId?: string }>(ctx);
+  let accounts: AccountRow[];
+  if (body?.accountId !== undefined) {
+    if (typeof body.accountId !== 'string' || !body.accountId) return error(400, 'Choose a connected account.');
+    const account = await ownedAccount(user.id, body.accountId);
+    if (!account) return error(404, 'Mailbox not found.');
+    if (account.email_enabled === 0) return error(409, 'Enable email synchronization first.');
+    accounts = [account];
+  } else {
+    accounts = (await (await db()).prepare(`${ACCOUNT_SELECT} WHERE a.user_id = ?`).bind(user.id).all<AccountRow>()).results;
+  }
+  const due = accounts.filter((a) => a.email_enabled !== 0 && (body?.force || !a.last_sync_at || now() - a.last_sync_at > MIN_INTERVAL_MS));
   const budget = new Budget();
   const results: { id: string; email: string; added: number; error: string | null; more: boolean }[] = [];
   for (const a of due) results.push({ id: a.id, email: a.email, ...(await syncAccount(a, ctx.url.origin, budget)) });

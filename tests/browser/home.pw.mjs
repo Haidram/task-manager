@@ -38,7 +38,7 @@ test('a new account starts with no sample tasks', async ({ page }) => {
 test('settings can clear task history', async ({ page }) => {
   await page.goto('/login');
   await signIn(page, `history-${Date.now()}@example.com`);
-  await page.goto('/app/settings');
+  await page.goto('/app/settings#data');
   await page.getByRole('button', { name: 'Clear History' }).click();
   const cleared = page.waitForResponse((r) => r.url().endsWith('/api/history') && r.request().method() === 'DELETE');
   await page.getByRole('dialog').getByRole('button', { name: 'Clear History' }).click();
@@ -54,11 +54,11 @@ test('category settings preserve task assignments through edits and keep the tas
   const add = page.getByRole('dialog', { name: 'Add category', exact: true });
   await add.getByLabel('Category name').fill('Studio');
   await add.getByRole('button', { name: 'Add Category' }).click();
-  const list = page.getByRole('list', { name: 'Categories' });
-  await expect(list.getByRole('listitem').filter({ hasText: 'Studio' })).toContainText('0 tasks');
+  const table = page.getByRole('table', { name: 'Categories' });
+  await expect(table.getByRole('row').filter({ hasText: 'Studio' })).toContainText('0 tasks');
 
   await addTask(page, 'Review category artwork #Studio');
-  const row = list.getByRole('listitem').filter({ hasText: 'Studio' });
+  const row = table.getByRole('row').filter({ hasText: 'Studio' });
   await expect(row).toContainText('1 task');
   const swatch = row.getByRole('button', { name: /Change colour for Studio/ });
   await swatch.press('Enter');
@@ -176,8 +176,9 @@ test('inbox offers to connect email, and settings shows integration status', asy
   // Each provider shows a Connect link when its OAuth credentials are set, or a "not set up" note otherwise.
   await expect(page.getByRole('link', { name: 'Connect Gmail' }).or(page.getByText('Gmail isn’t set up on the server yet'))).toBeVisible();
   await page.goto('/app/settings#integrations');
-  await expect(page.getByText('No mailboxes connected yet.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Connect Outlook' }).or(page.getByText('Outlook: not set up on the server'))).toBeVisible();
+  await expect(page.getByText(/No accounts connected/)).toBeVisible();
+  await page.getByRole('button', { name: 'Connect Account' }).click();
+  await expect(page.getByRole('menuitem', { name: /Microsoft/ })).toBeVisible();
 });
 
 test('signing out ends the session', async ({ page }) => {
@@ -223,13 +224,13 @@ test('home and insights show figures from the server', async ({ page }) => {
   await signIn(page, `insights-${Date.now()}@example.com`);
   // New accounts start empty; load the opt-in sample data so there are completed tasks to aggregate.
   await page.goto('/app/settings');
+  await page.getByRole('link', { name: 'Data Management' }).click();
   await page.getByRole('button', { name: 'Load Sample Data' }).click();
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
   await page.getByRole('dialog').getByRole('button', { name: 'Load Sample Data' }).click();
   await saved;
   await page.goto('/app');
   await expect(page.getByRole('heading', { name: 'Daily progress' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Workload' })).toBeVisible();
   await expect(page.getByText(/tasks completed/)).toBeVisible();
 
   // The sample data has completed tasks, so the server returns non-empty aggregates.

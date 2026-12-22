@@ -329,9 +329,11 @@ test('custom account categories appear in Settings, Inbox filters and reading pa
 
   // Rename an account label in Settings using a preset chip and Save label.
   await page.goto('/app/settings#integrations');
-  await expect(page.getByLabel('Account category').first()).toHaveValue('Personal');
-  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Save label' }).first().click();
+  const google = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Google' }) });
+  await google.getByText('Account category · Personal').click();
+  await expect(google.getByLabel('Label shown in Inbox and Calendar filters')).toHaveValue('Personal');
+  await google.getByRole('button', { name: 'Home', exact: true }).click();
+  await google.getByRole('button', { name: 'Save label' }).click();
   await expect(page.getByText('Saved label “Home”')).toBeVisible();
 
   // The new category appears in Inbox filters and filters messages.

@@ -18,6 +18,7 @@ export interface AccountRow {
   filter_mode: 'starred' | 'label';
   filter_value: string;
   last_sync_at: number | null;
+  last_successful_sync_at?: number | null;
   last_error: string | null;
   created_at: number;
 }
@@ -62,7 +63,7 @@ export interface Fetched {
   /** True when the budget ran out before every new message was fetched. */
   partial: boolean;
 }
-const RECONNECT = 'Access expired or was revoked. Reconnect this mailbox.';
+export const RECONNECT = 'Access expired or was revoked. Reconnect this mailbox.';
 
 class ReconnectError extends Error {}
 
@@ -78,7 +79,7 @@ export function publicAccount(a: AccountRow) {
     label: (a.label ?? '').trim(),
     filterMode: a.filter_mode,
     filterValue: a.filter_value,
-    lastSyncAt: a.last_sync_at,
+    lastSyncAt: a.last_successful_sync_at ?? null,
     lastError: a.last_error,
     createdAt: a.created_at,
   };
@@ -265,7 +266,7 @@ export async function syncAccount(a: AccountRow, origin: string, budget = new Bu
           .bind(a.user_id, a.id, t, JSON.stringify(rows)),
       );
     }
-    if (!partial) statements.push(d.prepare('UPDATE mail_accounts SET last_sync_at = ?, last_error = NULL WHERE id = ?').bind(t, a.id));
+    if (!partial) statements.push(d.prepare('UPDATE mail_accounts SET last_sync_at = ?, last_successful_sync_at = ?, last_error = NULL WHERE id = ?').bind(t, t, a.id));
     else if (a.last_error) statements.push(d.prepare('UPDATE mail_accounts SET last_error = NULL WHERE id = ?').bind(a.id));
     const results = statements.length ? await d.batch(statements) : [];
     const added = rows.length ? Number(results[0]?.meta?.changes ?? rows.length) : 0;

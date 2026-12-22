@@ -15,7 +15,7 @@ async function signIn(page, prefix, viewport = PHONE, name = 'Ada Lovelace') {
 }
 
 async function loadSampleData(page) {
-  await page.goto('/app/settings');
+  await page.goto('/app/settings#data');
   await page.getByRole('button', { name: 'Load Sample Data' }).click();
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && r.ok());
   await page.getByRole('dialog').getByRole('button', { name: 'Load Sample Data' }).click();
@@ -330,8 +330,10 @@ test('plan edits ranges and deadlines for proposed and undated tasks only on App
     const picker = edit.getByRole('dialog', { name: label, exact: true });
     await picker.getByRole('button', { name: 'Today' }).click();
     await picker.getByLabel('Hour').fill(String(hour));
-    await picker.getByLabel('Minute').fill('00');
     await picker.getByRole('button', { name: 'PM', exact: true }).click();
+    const minute = picker.getByLabel('Minute');
+    if ((await minute.inputValue()) !== '00') await minute.fill('00');
+    await expect(minute).toHaveValue('00');
     await picker.getByRole('button', { name: 'Done' }).click();
     await expect(picker).toBeHidden();
   };
@@ -349,6 +351,7 @@ test('plan edits ranges and deadlines for proposed and undated tasks only on App
   await startEditing();
   await plan.getByRole('button', { name: 'Edit times for Draft proposal' }).click();
   await setTime('Start', 1);
+  await setTime('End', 12);
   await expect(save).toBeDisabled();
   await setTime('End', 2);
   await shot(page, '02-edit-range');

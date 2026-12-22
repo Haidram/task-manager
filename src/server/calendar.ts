@@ -30,7 +30,7 @@ export function graphEvent(e: GraphEvent, a: AccountRow, calendarId: string): Ca
   return { provider: 'microsoft', link:e.webLink, location:plain(e.location?.displayName,300), accountId: a.id, calendarId, id: e.id, title: plain(e.subject, 300) || '(Untitled event)', description: plain(e.bodyPreview, 2000), start, end, allDay: !!e.isAllDay, timeZone: e.start.timeZone };
 }
 
-export async function fetchCalendars(a: AccountRow, origin: string, range: CalendarRange): Promise<CalendarBatch> {
+export async function fetchCalendars(a: AccountRow, origin: string, range?: CalendarRange): Promise<CalendarBatch> {
   const budget = new Budget(MAX_CALLS);
   let token: string;
   try { token = await accessToken(a, origin, budget); }
@@ -60,7 +60,7 @@ export async function fetchCalendars(a: AccountRow, origin: string, range: Calen
     ? 'https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=100&fields=items(id,summary),nextPageToken'
     : 'https://graph.microsoft.com/v1.0/me/calendars?$top=100&$select=id,name';
   const listed: { id: string; name: string }[] = [];
-  while (listUrl && budget.left > 1 && listed.length < MAX_CALENDARS) {
+  while (listUrl && budget.left > (range ? 1 : 0) && listed.length < MAX_CALENDARS) {
     if (a.provider === 'google') {
       const page: { items?: { id: string; summary?: string }[]; nextPageToken?: string } = await get(listUrl);
       listed.push(...(page.items ?? []).map((c) => ({ id: c.id, name: plain(c.summary, 200) })));
@@ -72,7 +72,9 @@ export async function fetchCalendars(a: AccountRow, origin: string, range: Calen
     }
   }
   partial = !!listUrl || listed.length > MAX_CALENDARS;
-  for (const cal of listed.slice(0, MAX_CALENDARS)) {
+  const unique = [...new Map(listed.map((calendar) => [calendar.id, calendar])).values()].slice(0, MAX_CALENDARS);
+  if (!range) return { calendars: unique.map((calendar) => ({ ...calendar, events: [] })), partial };
+  for (const cal of unique) {
     if (!budget.left || count >= MAX_EVENTS) { partial = true; break; }
     const events: CalendarEvent[] = [];
     const base = a.provider === 'google'

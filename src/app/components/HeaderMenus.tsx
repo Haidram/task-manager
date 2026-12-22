@@ -64,8 +64,8 @@ export function ProfileMenu() {
       trigger={(p) => (
         <button
           type="button"
-          aria-label="Account menu"
-          class="inline-flex size-[42px] items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent transition-colors duration-150 hover:bg-hover max-sm:size-11 max-sm:rounded-[14px] max-sm:text-[15px]"
+          aria-label={`Account menu, ${initials(name)}`}
+          class="inline-flex size-11 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent transition-colors duration-150 hover:bg-hover max-sm:rounded-[14px] max-sm:text-[15px]"
           {...p}
         >
           {initials(name)}

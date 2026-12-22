@@ -299,6 +299,11 @@ describe('mailbox sync', () => {
     expect(calls).toHaveLength(1); // only the list call
     expect(rowsWritten() - before).toBe(1); // last_sync_at
     expect(items()).toBe(25);
+    const success = row().last_successful_sync_at;
+    expect(success).toBeGreaterThan(0);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 403 })));
+    expect((await syncAccount(row(), 'https://app.example')).error).toMatch(/access expired/i);
+    expect(row().last_successful_sync_at).toBe(success);
   });
 
   test('a budget too small to start defers the mailbox without touching it', async () => {

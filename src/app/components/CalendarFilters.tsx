@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { calendarTasks, categoryOf, providerColor, providerName } from '../lib/calendar-view';
+import { calendarSource, useCalendarPreferences } from '../lib/calendar-preferences';
 import type { CachedEvents } from '../lib/calendar-client';
 import { accountDisplayLabel, calendarConnectUrl, type MailAccount } from '../lib/inbox';
 import { liveTasks, state } from '../lib/store';
@@ -7,55 +8,14 @@ import { categoryColorVar, IconButton, Popover } from '../ui/primitives';
 import { Icon } from '../ui/icons';
 import './calendar.css';
 
-type Preference = { hidden?: boolean; color?: string; label?: string };
-type Preferences = Record<string, Preference>;
-
 const COLOR_PRESETS = ['#15803d', '#0b7347', '#2563eb', '#5b45d6', '#dc2626', '#d97706', '#0891b2', '#64748b'];
-
-function read(key: string): Preferences {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) ?? '{}');
-    return value && typeof value === 'object' ? value : {};
-  } catch {
-    return {};
-  }
-}
 
 const categoryKey = (id?: string) => `category:${id ?? ''}`;
 
 export function useDisplay(user: string | null, accounts: MailAccount[], results: Record<string, CachedEvents>, start: number, end: number) {
-  const storageKey = user ? `tm:calendar-display:${user}` : '';
-  const saved = useMemo(() => (user && storageKey ? read(storageKey) : {}), [storageKey, user]);
-  const [session, setSession] = useState({ storageKey: '', prefs: {} as Preferences });
-  const prefs = user && session.storageKey === storageKey ? session.prefs : saved;
-  function change(keys: string[], patch: Preference, only?: string) {
-    const next = { ...prefs };
-    if (only?.startsWith('category:')) next.tasks = { hidden: false };
-    for (const key of keys) next[key] = { ...next[key], ...patch, ...(only ? { hidden: key !== only } : {}) };
-    if (!storageKey) return;
-    setSession({ storageKey, prefs: next });
-    if (user)
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        /* In-memory preferences still work. */
-      }
-  }
-  const visible = (key: string) => !prefs[key]?.hidden;
-  const sources = accounts.flatMap((a) =>
-    (results[a.id]?.calendars ?? []).map((c) => {
-      const key = JSON.stringify([a.provider, a.id, c.id]);
-      const p = prefs[key];
-      return {
-        key,
-        account: a,
-        id: c.id,
-        name: c.name,
-        label: (typeof p?.label === 'string' && p.label.trim()) || c.name,
-        color: p?.color && /^#[a-f0-9]{6}$/i.test(p.color) ? p.color : providerColor(a.provider),
-        customized: !!(p?.label?.trim() || (p?.color && /^#[a-f0-9]{6}$/i.test(p.color))),
-      };
-    }),
+  const { prefs, visible, change } = useCalendarPreferences(user);
+  const sources = accounts.flatMap((account) =>
+    (results[account.id]?.calendars ?? []).map((calendar) => calendarSource(account, calendar, prefs)),
   );
   const active = sources.filter((c) => visible(c.key));
   const lookup = new Map(active.map((c) => [c.key, c]));

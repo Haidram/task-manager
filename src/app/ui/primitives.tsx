@@ -24,14 +24,15 @@ export function useMedia(query: string): boolean {
 
 /* ---------------- Buttons ---------------- */
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-outline';
 type Size = 'sm' | 'md';
 
 const VARIANT: Record<Variant, string> = {
   primary: 'bg-brand text-on-inverse hover:bg-brand-hover active:bg-brand-hover shadow-[0_1px_2px_rgb(0_0_0/0.15)]',
   secondary: 'bg-elevated text-ink border border-divider hover:bg-hover active:bg-hover',
   ghost: 'text-secondary hover:bg-hover hover:text-ink active:bg-hover',
-  danger: 'bg-danger text-white hover:opacity-90 active:opacity-80',
+  danger: 'bg-danger-button text-white hover:opacity-90 active:opacity-80',
+  'danger-outline': 'border border-danger-outline text-danger hover:bg-danger-soft active:bg-danger-soft',
 };
 const SIZE: Record<Size, string> = {
   sm: 'h-8 px-3 text-[13px] gap-1.5',
@@ -103,6 +104,7 @@ export function Dialog({
   onClose,
   title,
   description,
+  describedBy,
   children,
   footer,
   size = 'md',
@@ -113,6 +115,7 @@ export function Dialog({
   onClose: () => void;
   title: string;
   description?: string;
+  describedBy?: string;
   children: ComponentChildren;
   footer?: ComponentChildren;
   size?: 'sm' | 'md' | 'lg';
@@ -156,7 +159,7 @@ export function Dialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-modal="true"
-      aria-describedby={description ? descId : undefined}
+      aria-describedby={description ? descId : describedBy}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -198,6 +201,7 @@ export function ConfirmDialog({
   confirmLabel,
   onConfirm,
   onClose,
+  outlined = false,
 }: {
   open: boolean;
   title: string;
@@ -205,18 +209,22 @@ export function ConfirmDialog({
   confirmLabel: string;
   onConfirm: () => void;
   onClose: () => void;
+  outlined?: boolean;
 }) {
+  const bodyId = useId();
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title={title}
+      describedBy={bodyId}
       size="sm"
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button class={outlined ? 'h-11! border-control-border!' : ''} onClick={onClose}>Cancel</Button>
           <Button
-            variant="danger"
+            variant={outlined ? 'danger-outline' : 'danger'}
+            class={outlined ? 'h-11!' : ''}
             onClick={() => {
               onConfirm();
               onClose();
@@ -227,7 +235,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p class="px-5 py-4 text-sm text-secondary">{body}</p>
+      <p id={bodyId} class="px-5 py-4 text-sm text-secondary">{body}</p>
     </Dialog>
   );
 }
@@ -291,7 +299,7 @@ export function Popover({
     focused.current = true;
     const el = panel.current;
     if (dialog) (el?.querySelector<HTMLElement>('[data-autofocus]') ?? el?.querySelector<HTMLElement>('button,select,input,a'))?.focus();
-    else el?.querySelector<HTMLElement>('[role="menuitem"],[role="menuitemradio"],button,input,a')?.focus();
+    else (el?.querySelector<HTMLElement>(':is([role="menuitem"],[role="menuitemradio"],button,input,a):not(:disabled):not([aria-disabled="true"])') ?? el)?.focus();
   }, [open, pos]);
 
   const close = (refocus = true) => {
@@ -410,8 +418,12 @@ export function Popover({
       return;
     }
     if (dialog) return;
+    if (e.key === 'Tab') {
+      close();
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const items = [...(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"],[role="menuitemradio"]') ?? [])];
+    const items = [...(panel.current?.querySelectorAll<HTMLElement>(':is([role="menuitem"],[role="menuitemradio"]):not(:disabled):not([aria-disabled="true"])') ?? [])];
     if (!items.length) return;
     e.preventDefault();
     const i = items.indexOf(document.activeElement as HTMLElement);
@@ -501,7 +513,7 @@ export function MenuItem({
       onClick={onSelect}
       disabled={disabled}
       aria-disabled={disabled || undefined}
-      class={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-60 ${danger ? 'text-danger' : 'text-ink'} ${cls}`}
+      class={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:opacity-60 ${danger ? 'text-danger' : 'text-ink'} ${cls}`}
     >
       {icon && <Icon name={icon} size={iconSize} class={`shrink-0 ${danger ? '' : 'text-secondary'}`} />}
       <span class="min-w-0 flex-1 truncate">{children}</span>
@@ -751,17 +763,17 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Switch({ checked, onChange, label, description, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; description?: string; disabled?: boolean }) {
+export function Switch({ checked, onChange, label, description, disabled, compact }: { checked: boolean; onChange: (v: boolean) => void; label: string; description?: string; disabled?: boolean; compact?: boolean }) {
   const id = useId();
   return (
-    <label for={id} class={`flex items-center justify-between gap-4 py-2.5 ${disabled ? 'cursor-default' : 'cursor-pointer'}`}>
-      <span class="min-w-0">
+    <label for={id} class={`flex items-center justify-between ${compact ? 'min-h-8' : 'gap-4 py-2.5'} ${disabled ? 'cursor-default' : 'cursor-pointer'}`}>
+      <span class={compact ? 'sr-only' : 'min-w-0'}>
         <span id={`${id}-label`} class="block text-sm font-medium">{label}</span>
         {description && <span id={`${id}-description`} class="mt-0.5 block text-sm text-secondary">{description}</span>}
       </span>
-      <span class={`inline-flex shrink-0 items-center gap-2 ${disabled ? 'opacity-60' : ''}`}>
-        <span aria-hidden="true" class="text-xs font-medium text-secondary">{checked ? 'On' : 'Off'}</span>
-        <span class="relative inline-flex">
+      <span class="inline-flex shrink-0 items-center gap-2">
+        {!compact && <span aria-hidden="true" class="text-xs font-medium text-secondary">{checked ? 'On' : 'Off'}</span>}
+        <span class={`relative inline-flex ${disabled ? 'opacity-60' : ''}`}>
           <input id={id} type="checkbox" role="switch" aria-checked={checked} aria-labelledby={`${id}-label`} aria-describedby={description ? `${id}-description` : undefined} class="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0 disabled:cursor-default" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} />
           <span aria-hidden="true" class="h-5 w-9 rounded-full border border-secondary bg-divider transition-colors peer-checked:border-brand peer-checked:bg-brand peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring" />
           <span aria-hidden="true" class="absolute top-0.5 left-0.5 size-4 rounded-full bg-elevated shadow transition-transform peer-checked:translate-x-4" />

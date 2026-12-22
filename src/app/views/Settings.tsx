@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { IntegrationsSection } from '../components/Integrations';
+import { ConnectAccount, IntegrationsSection } from '../components/Integrations';
 import { SettingsChoice } from '../components/MobileChoice';
 import { formatDuration } from '../lib/dates';
 import { clearAllTasks, clearHistory, commit, createCategory, resetDemoData, state, syncStatus, toast, updateSettings } from '../lib/store';
@@ -49,6 +49,10 @@ function SettingsDirectory() {
   );
 }
 
+const SAMPLE_IMPACT = 'Replaces your tasks (including subtasks and Trash), categories, workspace members and app notifications with examples. Task history is kept, and Insights may reflect the sample tasks. Undo can restore your previous workspace items, except notifications.';
+const HISTORY_IMPACT = 'Permanently deletes recorded task activity and recurring completion records across devices. Your tasks and subtasks are kept. Insights based on those records may change, while figures based on current tasks can still appear.';
+const DELETE_IMPACT = 'Removes all tasks and subtasks, including items in Trash, and clears app notifications. Use Undo immediately to recover tasks and subtasks. Recorded history is kept, but Insights based on current tasks may change.';
+
 const THEMES: { value: ThemePref; label: string; icon: IconName }[] = [
   { value: 'light', label: 'Light', icon: 'sun' },
   { value: 'dark', label: 'Dark', icon: 'moon' },
@@ -71,7 +75,7 @@ function SaveFeedback() {
     saving: 'Saving changes…',
     saved: 'Saved',
     offline: 'Offline. Changes will sync when you reconnect.',
-    error: 'Failed to save changes',
+    error: 'Failed to save changes. Check your connection and try again.',
   }[status];
   return (
     <p role="status" class={`mt-3 flex items-center gap-2 border-t border-divider pt-3 text-xs ${status === 'error' || status === 'offline' ? 'text-warning' : 'text-secondary'}`}>
@@ -82,17 +86,21 @@ function SaveFeedback() {
 }
 
 function Section({ id, title, description, action, children }: { id: string; title: string; description: string; action?: preact.ComponentChildren; children: preact.ComponentChildren }) {
+  const icon = SECTIONS.find((section) => section.id === id)?.icon;
   return (
-    <Card class="rounded-[12px]!">
-      <div id={id} tabIndex={-1} class="flex scroll-mt-20 flex-wrap items-start justify-between gap-3 border-b border-divider p-5">
-        <div class="min-w-0">
-          <h2 class="text-base font-semibold tracking-tight">{title}</h2>
-          <p class="mt-0.5 text-sm text-secondary">{description}</p>
+    <section aria-labelledby={id} class="rounded-[12px] border border-divider bg-elevated">
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-divider p-4 sm:p-5">
+        <div class="flex min-w-0 items-start gap-3">
+          {icon && <Icon name={icon} size={24} class="mt-0.5 shrink-0 text-accent" />}
+          <div class="min-w-0">
+            <h2 id={id} tabIndex={-1} class="scroll-mt-20 text-xl font-semibold tracking-tight">{title}</h2>
+            <p class="mt-0.5 text-sm text-secondary">{description}</p>
+          </div>
         </div>
         {action}
       </div>
-      <div class="p-5">{children}</div>
-    </Card>
+      <div class="p-4 sm:p-5">{children}</div>
+    </section>
   );
 }
 
@@ -121,55 +129,76 @@ function CategorySettings() {
       id="categories"
       title="Categories"
       description="Tasks without a category appear as Uncategorised."
-      action={<Button ref={addButton} variant="primary" size="sm" icon="plus" onClick={() => openNameDialog()}>Add Category</Button>}
+      action={<Button ref={addButton} variant="primary" class="h-11!" icon="plus" onClick={() => openNameDialog()}>Add Category</Button>}
     >
       {categories.length ? (
-        <ul aria-label="Categories" class="divide-y divide-divider">
-          {categories.map((item) => (
-            <li key={item.id} class="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2 py-1.5 sm:gap-3">
-              <Popover width={160} align="start" label={`Colour for ${item.name}`} trigger={(props) => (
-                <button
-                  {...props}
-                  type="button"
-                  aria-label={`Change colour for ${item.name}, currently ${CATEGORY_COLORS[item.color]}`}
-                  class="inline-flex h-10 items-center gap-1 rounded-sm px-1.5 text-secondary hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <span aria-hidden="true" class={`size-4 rounded-sm ${CATEGORY_DOT[item.color]}`} />
-                  <Icon name="chevronDown" size={13} />
-                </button>
-              )}>
-                {(closeMenu) => COLOR_OPTIONS.map((color) => (
-                  <MenuItem key={color} checked={color === item.color} onSelect={() => {
-                    closeMenu();
-                    if (color === item.color) return;
-                    commit(null, (draft) => {
-                      const target = draft.categories.find((entry) => entry.id === item.id);
-                      if (target) target.color = color;
-                    });
-                  }}>
-                    <span class="flex items-center gap-2">
-                      <span aria-hidden="true" class={`size-3 shrink-0 rounded-full ${CATEGORY_DOT[color]}`} />
-                      {CATEGORY_COLORS[color]}
-                    </span>
-                  </MenuItem>
-                ))}
-              </Popover>
-              <span class="min-w-0 text-sm font-medium wrap-anywhere">{item.name}</span>
-              <span class="whitespace-nowrap text-xs text-secondary tabular-nums sm:text-sm">{taskCount(counts.get(item.id) ?? 0)}</span>
-              <Popover width={144} label={`Actions for ${item.name}`} trigger={(props) => (
-                <IconButton {...props} icon="more" label={`Actions for ${item.name}`} class="focus-visible:outline-2 focus-visible:outline-ring" />
-              )}>
-                {(closeMenu) => (
-                  <>
-                    <MenuItem onSelect={() => { closeMenu(); openNameDialog(item.id, item.name); }}>Rename</MenuItem>
-                    <MenuItem icon="trash" danger onSelect={() => { closeMenu(); setDialog({ kind: 'delete', id: item.id }); }}>Delete…</MenuItem>
-                  </>
-                )}
-              </Popover>
-            </li>
-          ))}
-        </ul>
+        <table class="w-full table-fixed text-left" aria-label="Categories">
+          <thead class="border-b border-divider text-sm text-secondary">
+            <tr>
+              <th scope="col" class="pb-2 font-medium">Category</th>
+              <th scope="col" class="w-16 pb-2 font-medium sm:w-24">Tasks</th>
+              <th scope="col" class="w-11"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-divider">
+            {categories.map((item) => (
+              <tr key={item.id}>
+                <td class="py-1 pr-2">
+                  <div class="flex items-center gap-2">
+                      <Popover width={160} align="start" label={`Colour for ${item.name}`} trigger={(props) => (
+                        <button
+                          {...props}
+                          id={`settings-colour-${item.id}`}
+                          type="button"
+                          aria-label={`Change colour for ${item.name}, currently ${CATEGORY_COLORS[item.color]}`}
+                          class="inline-flex size-11 shrink-0 items-center justify-center gap-1 rounded-sm text-secondary hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <span aria-hidden="true" class={`size-4 rounded-sm ${CATEGORY_DOT[item.color]}`} />
+                          <Icon name="chevronDown" size={13} />
+                        </button>
+                      )}>
+                        {(closeMenu) => COLOR_OPTIONS.map((color) => (
+                          <MenuItem key={color} class="min-h-11" checked={color === item.color} onSelect={() => {
+                            closeMenu();
+                            if (color === item.color) return;
+                            commit(null, (draft) => {
+                              const target = draft.categories.find((entry) => entry.id === item.id);
+                              if (target) target.color = color;
+                            });
+                          }}>
+                            <span class="flex items-center gap-2">
+                              <span aria-hidden="true" class={`size-3 shrink-0 rounded-full ${CATEGORY_DOT[color]}`} />
+                              {CATEGORY_COLORS[color]}
+                            </span>
+                          </MenuItem>
+                        ))}
+                      </Popover>
+                      <span class="min-w-0 text-sm font-medium wrap-anywhere">{item.name}</span>
+                  </div>
+                </td>
+                <td class="whitespace-nowrap text-xs text-secondary tabular-nums sm:text-sm">{taskCount(counts.get(item.id) ?? 0)}</td>
+                <td>
+                  <Popover width={168} label={`Actions for ${item.name}`} trigger={(props) => (
+                    <IconButton {...props} icon="more" label={`Actions for ${item.name}`} class="size-11! border border-control-border focus-visible:outline-2 focus-visible:outline-ring" />
+                  )}>
+                    {(closeMenu) => (
+                      <>
+                        <MenuItem class="min-h-11" onSelect={() => { closeMenu(); openNameDialog(item.id, item.name); }}>Rename</MenuItem>
+                        <MenuItem class="min-h-11" onSelect={() => {
+                          closeMenu();
+                          document.getElementById(`settings-colour-${item.id}`)?.click();
+                        }}>Change colour</MenuItem>
+                        <MenuItem class="min-h-11" icon="trash" danger onSelect={() => { closeMenu(); setDialog({ kind: 'delete', id: item.id }); }}>Delete…</MenuItem>
+                      </>
+                    )}
+                  </Popover>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       ) : <p class="text-sm text-secondary">No categories yet.</p>}
+      <SaveFeedback />
       <Dialog
         open={dialog?.kind === 'add' || (dialog?.kind === 'rename' && !!category)}
         onClose={close}
@@ -209,6 +238,7 @@ function CategorySettings() {
         </form>
       </Dialog>
       <ConfirmDialog
+        outlined
         open={dialog?.kind === 'delete' && !!category}
         title={`Delete “${category?.name ?? ''}”?`}
         body={affected === 0
@@ -230,7 +260,12 @@ function CategorySettings() {
 }
 
 export function Settings() {
-  const readSection = () => typeof window === 'undefined' ? '' : window.location.hash.slice(1);
+  const readSection = () => {
+    if (typeof window === 'undefined') return '';
+    const { hash, search } = window.location;
+    const params = new URLSearchParams(search);
+    return hash.slice(1) || (params.has('connected') || params.has('error') ? 'integrations' : '');
+  };
   const [hash, setHash] = useState(readSection);
   const navigation = useRef<HTMLElement>(null);
   const focusSection = useRef(false);
@@ -256,6 +291,18 @@ export function Settings() {
   }, [hash, selected, active]);
   const s = state.value;
   const [confirm, setConfirm] = useState<'reset' | 'clear' | 'history' | null>(null);
+  const [historyStatus, setHistoryStatus] = useState<{ message: string; pending?: boolean; error?: boolean }>();
+  const closeConfirmation = () => setConfirm(null);
+  const confirmClearHistory = async () => {
+    if (historyStatus?.pending) return;
+    setHistoryStatus({ pending: true, message: 'Clearing history…' });
+    try {
+      const count = await clearHistory();
+      setHistoryStatus({ message: count ? `History cleared. Removed ${count.toLocaleString()} ${count === 1 ? 'record' : 'records'}.` : 'History was already empty.' });
+    } catch (error) {
+      setHistoryStatus({ error: true, message: error instanceof Error ? error.message : 'Could not clear history. Try again.' });
+    }
+  };
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>();
   const [requestingPermission, setRequestingPermission] = useState(false);
   useEffect(() => {
@@ -296,7 +343,7 @@ export function Settings() {
   };
 
   return (
-    <div class="mx-auto max-w-[960px]">
+    <div class="settings-page mx-auto max-w-[1260px]">
       <div class={selected ? undefined : 'hidden md:block'}>
         <PageHeader title="Settings" description={SETTINGS_DESCRIPTION} />
       </div>
@@ -309,7 +356,7 @@ export function Settings() {
           <p class="mt-4 text-base leading-snug text-secondary">{SETTINGS_DESCRIPTION}</p>
         </header>
       )}
-      <div class="grid items-start gap-5 md:grid-cols-[190px_minmax(0,1fr)]">
+      <div class="grid items-start gap-5 md:grid-cols-[210px_minmax(0,1fr)] xl:grid-cols-[224px_minmax(0,1fr)]">
         <nav ref={navigation} aria-label="Settings sections" class={selected ? 'hidden md:block' : ''}>
           {!selected && <SettingsDirectory />}
           <Card class="hidden rounded-[12px]! px-2 py-5 md:block">
@@ -318,7 +365,8 @@ export function Settings() {
                 <h2 class="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-secondary">{group}</h2>
                 {items.map((item) => (
                   <a key={item.id} href={`#${item.id}`} aria-current={active === item.id ? 'location' : undefined}
-                    class={`block rounded-md border-l-[3px] px-3 py-2.5 text-sm ${active === item.id ? 'border-transparent md:border-accent md:bg-accent-soft md:font-semibold md:text-accent' : 'border-transparent text-secondary hover:bg-hover hover:text-ink'}`}>
+                    class={`flex min-h-11 items-center gap-2 rounded-[8px] border-l-[3px] px-3 py-2 text-sm ${active === item.id ? 'border-transparent md:border-accent md:bg-accent-soft md:font-semibold md:text-accent' : 'border-transparent text-secondary hover:bg-hover hover:text-ink'}`}>
+                    <Icon name={item.icon} size={17} class="shrink-0" />
                     {item.label}
                   </a>
                 ))}
@@ -327,7 +375,7 @@ export function Settings() {
           </Card>
         </nav>
         <div class={selected ? 'min-w-0' : 'hidden min-w-0 md:block'}>
-          <a href="#settings" class="mb-3 inline-block text-sm font-medium text-accent md:hidden">&larr; All settings</a>
+          <a href="#settings" class="mb-3 inline-flex min-h-11 items-center text-sm font-medium text-accent md:hidden">&larr; All settings</a>
           {active === 'appearance' && <Section id="appearance" title="Appearance" description="Choose a theme. System follows your device setting.">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="text-sm font-medium">Theme</p>
@@ -336,6 +384,8 @@ export function Settings() {
                 value={s.settings.theme}
                 options={THEMES}
                 onChange={(theme) => updateSettings({ theme })}
+                className="h-[52px]!"
+                optionClassName="min-w-11 justify-center px-2! sm:min-w-24 [&[aria-checked=true]]:ring-1 [&[aria-checked=true]]:ring-inset [&[aria-checked=true]]:ring-accent"
               />
             </div>
             <SaveFeedback />
@@ -343,7 +393,7 @@ export function Settings() {
 
           {active === 'notifications' && <Section id="notifications" title="Notifications" description="Decide what deserves your attention.">
             <section aria-labelledby="task-alerts-heading">
-              <h3 id="task-alerts-heading" class="border-b border-divider pb-2 text-sm font-semibold">Task Alerts</h3>
+              <h3 id="task-alerts-heading" class="mb-1 border-l-[3px] border-accent pl-2 text-sm font-semibold">Task Alerts</h3>
               <div class="divide-y divide-divider">
                 <Switch label="Reminders" description="Notify before a task’s start time." checked={s.settings.notify.reminders} onChange={(v) => setAlert('reminders', v)} />
                 <Switch label="Overdue alerts" description="Notify once when a task passes its due date." checked={s.settings.notify.overdue} onChange={(v) => setAlert('overdue', v)} />
@@ -351,7 +401,7 @@ export function Settings() {
               </div>
             </section>
             <section aria-labelledby="delivery-preferences-heading" class="mt-2 border-t border-divider pt-3">
-              <h3 id="delivery-preferences-heading" class="border-b border-divider pb-2 text-sm font-semibold">Delivery Preferences</h3>
+              <h3 id="delivery-preferences-heading" class="mb-1 border-l-[3px] border-accent pl-2 text-sm font-semibold">Delivery Preferences</h3>
               <Switch
                 label="Browser notifications"
                 description="Show system notifications while Task Manager is open."
@@ -389,7 +439,7 @@ export function Settings() {
               compact
               value={String(s.settings.dailyCapacityMin)}
               onChange={(v) => updateSettings({ dailyCapacityMin: Number(v) })}
-              options={[120, 180, 240, 300, 360, 420, 480, 600].map((m) => ({ value: String(m), label: formatDuration(m) }))}
+              options={[120, 180, 240, 300, 360, 420, 480, 600].map((m) => ({ value: String(m), label: `${m / 60} hours` }))}
             />
             <div class="mt-3 border-t border-divider pt-3">
               <SettingsChoice
@@ -409,55 +459,69 @@ export function Settings() {
 
           {active === 'categories' && <CategorySettings />}
 
-          {active === 'integrations' && <Section id="integrations" title="Integrations" description="Connect Gmail or Outlook to bring email into your Inbox.">
+          {active === 'integrations' && <Section id="integrations" title="Integrations" description="Connect Google and Microsoft accounts to sync email and view external calendars." action={<ConnectAccount />}>
             <IntegrationsSection />
           </Section>}
 
           {active === 'data' && <Section id="data" title="Data Management" description="Your tasks are saved to your account and sync across your devices.">
-            <div class="flex flex-wrap gap-2">
-              <Button icon="download" onClick={exportData}>
-                Export JSON
-              </Button>
-              <Button icon="refresh" onClick={() => setConfirm('reset')}>
-                Load Sample Data
-              </Button>
-              <Button variant="danger" icon="trash" onClick={() => setConfirm('history')}>
-                Clear History
-              </Button>
-              <Button variant="danger" icon="trash" onClick={() => setConfirm('clear')}>
-                Delete All Tasks
-              </Button>
+            <div class="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
+              <section aria-labelledby="settings-backup" class="rounded-sm border border-divider p-4">
+                <h3 id="settings-backup" class="flex items-center gap-2 font-semibold"><Icon name="download" class="text-accent" /> Backup &amp; Export</h3>
+                <p class="mt-2 text-sm text-secondary">Download your tasks, subtasks, categories and settings as JSON. Recorded activity used by Insights is stored separately.</p>
+                <Button class="mt-4 h-11!" icon="download" onClick={exportData}>Export your data</Button>
+              </section>
+              <section aria-labelledby="settings-sample" class="rounded-sm border border-divider p-4">
+                <h3 id="settings-sample" class="flex items-center gap-2 font-semibold"><Icon name="sparkles" class="text-accent" /> Sample Data</h3>
+                <p class="mt-2 text-sm text-secondary">Replaces existing tasks, categories, workspace members and app notifications with examples.</p>
+                <Button class="mt-4 h-11!" icon="refresh" onClick={() => setConfirm('reset')}>Load Sample Data</Button>
+              </section>
+              <section aria-labelledby="settings-danger" class="rounded-sm border border-danger-outline bg-danger-soft/35 p-4">
+                <h3 id="settings-danger" class="flex items-center gap-2 font-semibold text-danger"><Icon name="alert" /> Danger Zone</h3>
+                <div class="mt-2 space-y-4 text-sm text-secondary">
+                  <div>
+                    <p id="settings-history-impact">Permanently remove recorded activity used by Insights.</p>
+                    <Button variant="danger-outline" class="mt-2 h-11!" icon="trash" aria-describedby="settings-history-impact" aria-disabled={historyStatus?.pending} onClick={() => {
+                      if (!historyStatus?.pending) setConfirm('history');
+                    }}>Clear History</Button>
+                    <p role="status" aria-atomic="true" class={historyStatus?.error ? 'mt-2 text-danger' : historyStatus ? 'mt-2' : ''}>{historyStatus?.message}</p>
+                  </div>
+                  <div>
+                    <p id="settings-delete-impact">Remove all tasks and subtasks, including items in Trash.</p>
+                    <Button variant="danger-outline" class="mt-2 h-11!" icon="trash" aria-describedby="settings-delete-impact" onClick={() => setConfirm('clear')}>Delete All Tasks</Button>
+                  </div>
+                </div>
+              </section>
             </div>
+            <SaveFeedback />
           </Section>}
         </div>
       </div>
       <ConfirmDialog
         open={confirm === 'reset'}
         title="Load sample data?"
-        body="All tasks and notifications are replaced with example tasks and team members, to try the app out. Connected mailboxes are not affected. You can undo right after."
+        body={SAMPLE_IMPACT}
         confirmLabel="Load Sample Data"
         onConfirm={resetDemoData}
-        onClose={() => setConfirm(null)}
+        onClose={closeConfirmation}
+        outlined
       />
       <ConfirmDialog
         open={confirm === 'history'}
         title="Clear task history?"
-        body="Insights starts over: reschedules, reopens, recurring-task consistency and the streak history are deleted from your account on every device. Your tasks are not affected. This can’t be undone."
+        body={HISTORY_IMPACT}
         confirmLabel="Clear History"
-        onConfirm={() => {
-          clearHistory()
-            .then((n) => toast(n ? `History cleared (${n.toLocaleString()} record${n === 1 ? '' : 's'})` : 'History was already empty'))
-            .catch((err: unknown) => toast(err instanceof Error ? err.message : 'Could not clear history. Try again.', { kind: 'error' }));
-        }}
-        onClose={() => setConfirm(null)}
+        onConfirm={confirmClearHistory}
+        onClose={closeConfirmation}
+        outlined
       />
       <ConfirmDialog
         open={confirm === 'clear'}
         title="Delete all tasks?"
-        body="Every task and notification is removed. Connected mailboxes are not affected. You can undo right after."
-        confirmLabel="Delete Everything"
+        body={DELETE_IMPACT}
+        confirmLabel="Delete All Tasks"
         onConfirm={clearAllTasks}
-        onClose={() => setConfirm(null)}
+        onClose={closeConfirmation}
+        outlined
       />
     </div>
   );

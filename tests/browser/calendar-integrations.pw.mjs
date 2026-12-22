@@ -242,3 +242,58 @@ test('duplicate colors and missing categories stay independent in a six-row mont
   await drawer.getByRole('button', { name: 'Add task' }).click();
   await expect(page.getByRole('dialog', { name: 'Add task' })).toBeVisible();
 });
+
+test('integration cards discover calendars on demand and sync only the selected mailbox', async ({ page }) => {
+  const data = await setup(page, true);
+  const syncRequests = [];
+  await page.route('**/api/inbox/sync', (route) => {
+    syncRequests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { synced: 1, added: 0, errors: [] } });
+  });
+  await page.goto('/app/settings#integrations');
+  await page.getByRole('button', { name: 'Connect Account' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Google' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Microsoft' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const google = page.locator('li').filter({ has: page.getByRole('button', { name: /^Actions for google0/ }) });
+  const microsoft = page.locator('li').filter({ has: page.getByRole('button', { name: /^Actions for microsoft2/ }) });
+  const calls = data.calls();
+  await google.getByRole('button', { name: '2 of 2 calendars selected' }).click();
+  await google.getByRole('checkbox', { name: 'Main' }).uncheck();
+  await expect(google.getByRole('button', { name: '1 of 2 calendars selected' })).toBeVisible();
+  await expect(microsoft.getByRole('button', { name: '2 of 2 calendars selected' })).toBeVisible();
+  expect(data.calls()).toBe(calls);
+
+  await google.getByRole('button', { name: 'Sync Now' }).click();
+  await expect.poll(() => syncRequests).toEqual([{ accountId: 'a0', force: true }]);
+  await google.getByRole('button', { name: /^Actions for google0/ }).click();
+  await page.getByRole('menuitem', { name: 'Disconnect' }).click();
+  await expect(page.getByRole('dialog')).toContainText('imported inbox items and cached calendar events');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('tm:calendar:v1:') && key.includes('"a2"')) localStorage.removeItem(key);
+    }
+  });
+  const discovery = [];
+  await page.route('**/api/calendar?*', (route) => {
+    discovery.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+    return route.fulfill({
+      status: 403,
+      json: { error: 'Calendar access expired.', code: 'calendar_authorization_required' },
+    });
+  });
+  await page.reload();
+  await expect(google.getByRole('button', { name: '1 of 2 calendars selected' })).toBeVisible();
+  await expect(microsoft.getByRole('link', { name: 'Reauthorize Calendar' })).toHaveCount(0);
+  expect(discovery).toHaveLength(0);
+  await microsoft.getByRole('button', { name: 'Available calendars' }).click();
+  await expect(microsoft.getByRole('link', { name: 'Reauthorize Calendar' })).toBeVisible();
+  expect(discovery).toEqual([{ account: 'a2', list: '1' }]);
+
+  await page.setViewportSize({ width: 320, height: 760 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

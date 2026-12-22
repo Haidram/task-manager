@@ -31,14 +31,20 @@ export const PATCH: APIRoute = async (ctx) => {
       ('label' in body && typeof body.label !== 'string')
     ) return error(400, 'Invalid integration setting.');
     if (body.calendarEnabled && !account.calendar_authorized) return error(403, 'Authorize Calendar access first.');
-    const email = body.emailEnabled ?? (account.email_enabled !== 0);
-    const calendar = body.calendarEnabled ?? (account.calendar_enabled === 1);
-    const label = 'label' in body ? (body.label ?? '').trim().slice(0, 40) : (account.label ?? '');
-    await (await db())
-      .prepare('INSERT INTO integration_settings (account_id, email_enabled, calendar_enabled, calendar_authorized, label) VALUES (?, ?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET email_enabled = excluded.email_enabled, calendar_enabled = excluded.calendar_enabled, label = excluded.label')
-      .bind(account.id, Number(email), Number(calendar), Number(account.calendar_authorized === 1), label)
-      .run();
-    return json({ account: publicAccount({ ...account, email_enabled: Number(email), calendar_enabled: Number(calendar), label }) });
+    const email = body.emailEnabled === undefined ? null : Number(body.emailEnabled);
+    const calendar = body.calendarEnabled === undefined ? null : Number(body.calendarEnabled);
+    const label = body.label === undefined ? null : body.label.trim().slice(0, 40);
+    const settings = await (await db())
+      .prepare(`INSERT INTO integration_settings (account_id, email_enabled, calendar_enabled, label)
+        VALUES (?1, COALESCE(?2, 1), COALESCE(?3, 0), COALESCE(?4, ''))
+        ON CONFLICT(account_id) DO UPDATE SET
+          email_enabled = COALESCE(?2, email_enabled),
+          calendar_enabled = COALESCE(?3, calendar_enabled),
+          label = COALESCE(?4, label)
+        RETURNING email_enabled, calendar_enabled, calendar_authorized, label`)
+      .bind(account.id, email, calendar, label)
+      .first<Pick<AccountRow, 'email_enabled' | 'calendar_enabled' | 'calendar_authorized' | 'label'>>();
+    return json({ account: publicAccount({ ...account, ...settings }) });
   }
   const mode = body?.filterMode === 'label' ? 'label' : 'starred';
   const value = (body?.filterValue ?? '').trim().slice(0, 100);
