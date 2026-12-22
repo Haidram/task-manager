@@ -216,6 +216,7 @@ test('home + : tap opens Quick Add, long press drags and snaps, position persist
   await page.keyboard.press('ArrowRight');
   await expect(fab).toHaveAttribute('data-side', 'right');
   await page.goto('/app/settings');
+  await page.getByRole('link', { name: 'Appearance' }).click();
   await page.getByRole('radio', { name: 'Left' }).click();
   await page.goto('/app');
   await expect(fab).toHaveAttribute('data-side', 'left');

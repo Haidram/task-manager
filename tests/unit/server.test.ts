@@ -199,9 +199,11 @@ describe('mail import', () => {
     await expect(fetchOutlook(account({ provider: 'microsoft', filter_mode: 'label', filter_value: 'Tasks' }), 'token')).rejects.toThrow('No Outlook folder named “Tasks”');
   });
 
-  test('tokens never reach the browser', () => {
-    const shown = publicAccount(account({ access_token: 'SECRET', refresh_token: 'SECRET' }));
+  test('tokens never reach the browser and custom labels are trimmed', () => {
+    const shown = publicAccount(account({ access_token: 'SECRET', refresh_token: 'SECRET', label: '  Home  ' }));
     expect(JSON.stringify(shown)).not.toContain('SECRET');
+    expect(shown.label).toBe('Home');
+    expect(publicAccount(account()).label).toBe('');
   });
 });
 

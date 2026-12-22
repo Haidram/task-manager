@@ -306,3 +306,41 @@ test('reader: cancelling a conversion keeps the message; converting and archivin
   expect(calls.patches[2]).toMatchObject({ status: 'new' });
   await expect(newTab).toHaveText('New8');
 });
+
+test('custom account categories appear in Settings, Inbox filters and reading pane', async ({ page }) => {
+  await signIn(page, 'mobile-inbox-labels');
+  const data = fixtures();
+  const labeled = [
+    { ...ACCOUNTS[0], label: 'Personal' },
+    { ...ACCOUNTS[1], label: 'Work' },
+  ];
+  await page.route('**/api/integrations', (route) => route.fulfill({ json: { accounts: labeled, available: { google: true, microsoft: true } } }));
+  await page.route('**/api/integrations/acc-g', async (route) => {
+    const body = route.request().postDataJSON();
+    labeled[0] = { ...labeled[0], label: body.label ?? labeled[0].label };
+    await route.fulfill({ json: { account: labeled[0] } });
+  });
+  await page.route('**/api/inbox/sync', (route) => route.fulfill({ json: { synced: 1, added: 0, errors: [] } }));
+  await page.route(/\/api\/inbox\?/, (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('counts')) return route.fulfill({ json: { counts: { new: data.new.length } } });
+    return route.fulfill({ json: { items: data.new, counts: { new: data.new.length } } });
+  });
+
+  // Rename an account label in Settings using a preset chip and Save label.
+  await page.goto('/app/settings#integrations');
+  await expect(page.getByLabel('Account category').first()).toHaveValue('Personal');
+  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Save label' }).first().click();
+  await expect(page.getByText('Saved label “Home”')).toBeVisible();
+
+  // The new category appears in Inbox filters and filters messages.
+  await page.goto('/app/inbox');
+  await page.getByRole('button', { name: 'All sources' }).click();
+  await page.getByRole('menuitemradio', { name: 'Home', exact: true }).click();
+  await expect(page).toHaveURL(/source=label%3AHome/);
+  const rows = page.getByRole('list', { name: 'Inbox messages' }).getByRole('button');
+  await expect(rows).toHaveCount(6);
+  await rows.first().click();
+  await expect(page.getByRole('dialog').getByText(/via Gmail · Home/)).toBeVisible();
+});

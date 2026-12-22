@@ -73,15 +73,37 @@ export function IntegrationsSection() {
   );
 }
 
+const ACCOUNT_LABEL_PRESETS = ['Home', 'Personal', 'Work', 'Client'] as const;
+
 function AccountCard({ account }: { account: MailAccount }) {
   const [mode, setMode] = useState(account.filterMode);
   const [value, setValue] = useState(account.filterValue);
+  const [label, setLabel] = useState(account.label ?? '');
   const [saving, setSaving] = useState(false);
+  const [savingLabel, setSavingLabel] = useState(false);
   const [fieldError, setFieldError] = useState('');
   const [confirm, setConfirm] = useState(false);
   const isGmail = account.provider === 'google';
   const dirty = mode !== account.filterMode || (mode === 'label' && value.trim() !== account.filterValue);
+  const savedLabel = (account.label ?? '').trim();
+  const labelDirty = label.trim() !== savedLabel;
   const labelWord = isGmail ? 'label' : 'folder';
+
+  useEffect(() => {
+    setLabel(account.label ?? '');
+  }, [account.label]);
+
+  const saveLabel = async (e: Event) => {
+    e.preventDefault();
+    setSavingLabel(true);
+    try {
+      await updateSyncSettings(account.id, { label: label.trim().slice(0, 40) });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not save the account label.', { kind: 'error' });
+    } finally {
+      setSavingLabel(false);
+    }
+  };
 
   const save = async (e: Event) => {
     e.preventDefault();
@@ -108,7 +130,14 @@ function AccountCard({ account }: { account: MailAccount }) {
             <Icon name="mail" size={18} />
           </span>
           <div class="min-w-0">
-            <p class="truncate text-sm font-semibold">{account.email}</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="truncate text-sm font-semibold">{account.email}</p>
+              {savedLabel && (
+                <span class="inline-flex h-5 shrink-0 items-center rounded-full bg-accent-soft px-2 text-[11px] font-semibold text-accent">
+                  {savedLabel}
+                </span>
+              )}
+            </div>
             <p class="text-xs text-secondary">
               {PROVIDER_LABEL[account.provider]} · {account.lastSyncAt ? `Synced ${timeAgo(account.lastSyncAt)}` : 'Not synced yet'}
             </p>
@@ -148,6 +177,46 @@ function AccountCard({ account }: { account: MailAccount }) {
         <a href={calendarConnectUrl(account)} class={buttonClass('secondary', 'sm')}>{account.calendarAuthorized ? 'Reauthorize Calendar' : 'Authorize Calendar'}</a>
       </fieldset>
       <p class="mt-2 text-xs text-secondary">Calendar events stay in this browser for up to seven days. External calendars are read-only.</p>
+      <form class="mt-4 space-y-2 border-t border-divider pt-4" onSubmit={saveLabel} autocomplete="off">
+        <div class="flex flex-wrap items-end gap-2">
+          <div class="min-w-[180px] flex-1">
+            <label for={`acct-label-${account.id}`} class="label">
+              Account category
+            </label>
+            <input
+              id={`acct-label-${account.id}`}
+              class="field"
+              maxLength={40}
+              value={label}
+              placeholder="e.g. Home, Personal, Work…"
+              aria-describedby={`acct-label-help-${account.id}`}
+              onInput={(e) => setLabel(e.currentTarget.value)}
+            />
+          </div>
+          <Button type="submit" size="sm" disabled={!labelDirty || savingLabel} class="h-10 shrink-0 px-3.5">
+            {savingLabel ? 'Saving…' : 'Save label'}
+          </Button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          {ACCOUNT_LABEL_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setLabel(preset)}
+              class={`inline-flex h-7 items-center rounded-full border px-2.5 text-xs font-medium transition-colors ${
+                label.trim().toLowerCase() === preset.toLowerCase()
+                  ? 'border-accent/40 bg-accent-soft text-accent'
+                  : 'border-divider bg-panel text-secondary hover:bg-hover hover:text-ink'
+              }`}
+            >
+              {preset}
+            </button>
+          ))}
+          <span id={`acct-label-help-${account.id}`} class="ml-1 text-xs text-mute">
+            Shown in Inbox and Calendar filters.
+          </span>
+        </div>
+      </form>
       <form class="mt-4 flex flex-wrap items-end gap-3 border-t border-divider pt-4" onSubmit={save} autocomplete="off">
         <fieldset class="flex flex-wrap gap-4 text-sm">
           <legend class="label">Import</legend>

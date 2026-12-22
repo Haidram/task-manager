@@ -7,6 +7,7 @@ export interface AccountRow {
   email_enabled?: number;
   calendar_enabled?: number;
   calendar_authorized?: number;
+  label?: string;
   id: string;
   user_id: string;
   provider: Provider;
@@ -74,6 +75,7 @@ export function publicAccount(a: AccountRow) {
     id: a.id,
     provider: a.provider,
     email: a.email,
+    label: (a.label ?? '').trim(),
     filterMode: a.filter_mode,
     filterValue: a.filter_value,
     lastSyncAt: a.last_sync_at,

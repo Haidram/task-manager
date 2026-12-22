@@ -1051,6 +1051,7 @@ export function updateSettings(patch: Partial<Settings>) {
   commit(null, (d) => {
     d.settings = { ...d.settings, ...patch, notify: { ...d.settings.notify, ...(patch.notify ?? {}) } };
   });
+  if (currentUser && cursor != null && pendingMeta && syncStatus.value === 'saved') syncStatus.value = 'saving';
   if (patch.theme) applyTheme(patch.theme);
 }
 

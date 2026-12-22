@@ -1,12 +1,12 @@
 {
   "migrations": {
-    "read": 47,
-    "written": 81,
-    "queries": 8,
-    "cpuMs": 548
+    "read": 51,
+    "written": 88,
+    "queries": 9,
+    "cpuMs": 610
   },
   "migrationCheckWarm": {
-    "read": 7,
+    "read": 8,
     "written": 0,
     "queries": 1,
     "cpuMs": 0
@@ -15,260 +15,260 @@
     "read": 0,
     "written": 8,
     "queries": 5,
-    "cpuMs": 31
+    "cpuMs": 203
   },
   "sessionCheck": {
     "read": 2,
     "written": 0,
     "queries": 1,
-    "cpuMs": 47
+    "cpuMs": 32
   },
   "firstUploadSampleWorkspace": {
     "read": 676,
     "written": 364,
     "queries": 3,
-    "cpuMs": 31,
+    "cpuMs": 203,
     "tasks": 90
   },
-  "n25.storageBytes": 4096,
+  "n25.storageBytes": 8192,
   "n25.fullSync": {
-    "read": 76,
+    "read": 80,
     "written": 0,
     "queries": 2,
-    "cpuMs": 79,
+    "cpuMs": 95,
     "pages": 1
   },
   "n25.pullUnchanged": {
     "read": 1,
     "written": 0,
     "queries": 1,
-    "cpuMs": 15
+    "cpuMs": 47
   },
   "n25.completeTask": {
     "read": 20,
     "written": 4,
     "queries": 2,
-    "cpuMs": 94
+    "cpuMs": 108
   },
   "n25.pullOneChange": {
-    "read": 46,
+    "read": 48,
     "written": 0,
     "queries": 3,
-    "cpuMs": 47
+    "cpuMs": 95
   },
   "n25.resaveIdentical": {
     "read": 11,
     "written": 0,
     "queries": 1,
-    "cpuMs": 63
+    "cpuMs": 46
   },
   "n25.createTask": {
     "read": 19,
     "written": 6,
     "queries": 2,
-    "cpuMs": 78
+    "cpuMs": 31
   },
   "n25.toggleSubtask": {
     "read": 24,
     "written": 4,
     "queries": 2,
-    "cpuMs": 124
+    "cpuMs": 79
   },
   "n25.settingsChange": {
-    "read": 32,
+    "read": 33,
     "written": 2,
     "queries": 2,
-    "cpuMs": 47
+    "cpuMs": 78
   },
   "n25.bulkReschedule20": {
-    "read": 250,
+    "read": 252,
     "written": 44,
     "queries": 2,
-    "cpuMs": 94
+    "cpuMs": 78
   },
   "n25.undoBulkReschedule20": {
-    "read": 292,
+    "read": 294,
     "written": 44,
     "queries": 2,
-    "cpuMs": 78
+    "cpuMs": 46
   },
   "n25.analytics7": {
-    "read": 95,
+    "read": 98,
     "written": 0,
     "queries": 1,
-    "cpuMs": 78
+    "cpuMs": 79
   },
   "n25.analytics30": {
-    "read": 125,
+    "read": 128,
     "written": 0,
     "queries": 1,
-    "cpuMs": 63
+    "cpuMs": 16
   },
   "n25.history30d": {
     "read": 3,
     "written": 0,
     "queries": 1,
-    "cpuMs": 31
+    "cpuMs": 47
   },
-  "n300.storageBytes": 131072,
+  "n300.storageBytes": 126976,
   "n300.fullSync": {
     "read": 799,
     "written": 0,
     "queries": 4,
-    "cpuMs": 203,
+    "cpuMs": 94,
     "pages": 2
   },
   "n300.pullUnchanged": {
     "read": 1,
     "written": 0,
     "queries": 1,
-    "cpuMs": 0
+    "cpuMs": 31
   },
   "n300.completeTask": {
     "read": 20,
     "written": 4,
     "queries": 2,
-    "cpuMs": 110
+    "cpuMs": 31
   },
   "n300.pullOneChange": {
     "read": 323,
     "written": 0,
     "queries": 3,
-    "cpuMs": 78
-  },
-  "n300.resaveIdentical": {
-    "read": 12,
-    "written": 0,
-    "queries": 1,
     "cpuMs": 31
   },
+  "n300.resaveIdentical": {
+    "read": 11,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 0
+  },
   "n300.createTask": {
-    "read": 20,
+    "read": 19,
     "written": 6,
     "queries": 2,
-    "cpuMs": 78
+    "cpuMs": 79
   },
   "n300.toggleSubtask": {
-    "read": 25,
+    "read": 24,
     "written": 4,
     "queries": 2,
-    "cpuMs": 79
+    "cpuMs": 156
   },
   "n300.settingsChange": {
     "read": 33,
     "written": 2,
     "queries": 2,
-    "cpuMs": 47
+    "cpuMs": 31
   },
   "n300.bulkReschedule20": {
-    "read": 334,
+    "read": 333,
     "written": 59,
     "queries": 2,
-    "cpuMs": 46
+    "cpuMs": 157
   },
   "n300.undoBulkReschedule20": {
-    "read": 391,
+    "read": 390,
     "written": 59,
     "queries": 2,
-    "cpuMs": 94
+    "cpuMs": 47
   },
   "n300.analytics7": {
-    "read": 664,
+    "read": 662,
     "written": 0,
     "queries": 1,
-    "cpuMs": 62
+    "cpuMs": 93
   },
   "n300.analytics30": {
-    "read": 1224,
+    "read": 1222,
     "written": 0,
     "queries": 1,
-    "cpuMs": 63
+    "cpuMs": 31
   },
   "n300.history30d": {
-    "read": 3,
+    "read": 4,
     "written": 0,
     "queries": 1,
-    "cpuMs": 0
+    "cpuMs": 16
   },
-  "n2000.storageBytes": 856064,
+  "n2000.storageBytes": 880640,
   "n2000.fullSync": {
     "read": 5238,
     "written": 0,
     "queries": 17,
-    "cpuMs": 688,
+    "cpuMs": 468,
     "pages": 8
   },
   "n2000.pullUnchanged": {
     "read": 1,
     "written": 0,
     "queries": 1,
-    "cpuMs": 15
+    "cpuMs": 16
   },
   "n2000.completeTask": {
     "read": 20,
     "written": 4,
     "queries": 2,
-    "cpuMs": 32
+    "cpuMs": 47
   },
   "n2000.pullOneChange": {
     "read": 2023,
     "written": 0,
     "queries": 3,
-    "cpuMs": 15
+    "cpuMs": 94
   },
   "n2000.resaveIdentical": {
     "read": 12,
     "written": 0,
     "queries": 1,
-    "cpuMs": 47
+    "cpuMs": 32
   },
   "n2000.createTask": {
     "read": 20,
     "written": 6,
     "queries": 2,
-    "cpuMs": 94
+    "cpuMs": 124
   },
   "n2000.toggleSubtask": {
     "read": 25,
     "written": 4,
     "queries": 2,
-    "cpuMs": 78
+    "cpuMs": 94
   },
   "n2000.settingsChange": {
     "read": 33,
     "written": 2,
     "queries": 2,
-    "cpuMs": 48
+    "cpuMs": 109
   },
   "n2000.bulkReschedule20": {
     "read": 334,
     "written": 59,
     "queries": 2,
-    "cpuMs": 31
+    "cpuMs": 79
   },
   "n2000.undoBulkReschedule20": {
     "read": 391,
     "written": 59,
     "queries": 2,
-    "cpuMs": 15
+    "cpuMs": 93
   },
   "n2000.analytics7": {
-    "read": 4903,
-    "written": 0,
-    "queries": 1,
-    "cpuMs": 47
-  },
-  "n2000.analytics30": {
-    "read": 10449,
+    "read": 4904,
     "written": 0,
     "queries": 1,
     "cpuMs": 31
   },
-  "n2000.history30d": {
-    "read": 821,
+  "n2000.analytics30": {
+    "read": 10433,
     "written": 0,
     "queries": 1,
-    "cpuMs": 0
+    "cpuMs": 47
+  },
+  "n2000.history30d": {
+    "read": 805,
+    "written": 0,
+    "queries": 1,
+    "cpuMs": 31
   },
   "cpuBuildFullPageMs": 3.9,
   "fullPageBytes": 158234,
@@ -276,37 +276,37 @@
     "read": 78,
     "written": 0,
     "queries": 2,
-    "cpuMs": 141
+    "cpuMs": 31
   },
   "inboxBadge100Items": {
     "read": 27,
     "written": 0,
     "queries": 2,
-    "cpuMs": 16
+    "cpuMs": 32
   },
   "inboxKnownIdsBefore": {
     "read": 100,
     "written": 0,
     "queries": 1,
-    "cpuMs": 0
+    "cpuMs": 31
   },
   "inboxKnownIdsAfter": {
     "read": 75,
     "written": 0,
     "queries": 1,
-    "cpuMs": 15
+    "cpuMs": 0
   },
   "cronPurging100Tasks": {
-    "read": 1638,
+    "read": 1644,
     "written": 550,
     "queries": 3,
-    "cpuMs": 32
+    "cpuMs": 47
   },
   "cronNothingToDo": {
-    "read": 238,
+    "read": 244,
     "written": 0,
     "queries": 2,
-    "cpuMs": 109
+    "cpuMs": 32
   },
-  "dbBytes": 1286144
+  "dbBytes": 1347584
 }

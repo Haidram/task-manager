@@ -1234,6 +1234,7 @@ export function SelectField({
   onChange,
   disabled,
   hint,
+  compact,
 }: {
   label: string;
   value: string;
@@ -1241,15 +1242,19 @@ export function SelectField({
   onChange: (v: string) => void;
   disabled?: boolean;
   hint?: string;
+  compact?: boolean;
 }) {
   const id = useId();
   return (
-    <div>
-      <label for={id} class="label">
-        {label}
-      </label>
+    <div class={compact ? 'grid gap-2 sm:grid-cols-[minmax(0,1fr)_11rem] sm:items-center sm:gap-4' : undefined}>
+      <div>
+        <label for={id} class="label">
+          {label}
+        </label>
+        {compact && hint && <p id={`${id}-hint`} class="text-xs text-secondary">{hint}</p>}
+      </div>
       <div class="relative">
-        <select id={id} class="field appearance-none pr-8 disabled:opacity-60" value={value} disabled={disabled} onChange={(e) => onChange(e.currentTarget.value)}>
+        <select id={id} aria-describedby={hint ? `${id}-hint` : undefined} class="field appearance-none pr-8 disabled:opacity-60" value={value} disabled={disabled} onChange={(e) => onChange(e.currentTarget.value)}>
           {options.map((o) => (
             <option key={o.value} value={o.value} disabled={o.disabled}>
               {o.label}
@@ -1258,7 +1263,7 @@ export function SelectField({
         </select>
         <Icon name="chevronDown" size={14} class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-mute" />
       </div>
-      {hint && <p class="mt-1 text-xs text-mute">{hint}</p>}
+      {!compact && hint && <p id={`${id}-hint`} class="mt-1 text-xs text-mute">{hint}</p>}
     </div>
   );
 }

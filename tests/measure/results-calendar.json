@@ -3,13 +3,13 @@
     "read": 5,
     "written": 0,
     "queries": 2,
-    "nodeCpuMs": 140
+    "nodeCpuMs": 31
   },
   "rangeMiss": {
     "read": 4,
     "written": 0,
     "queries": 2,
-    "nodeCpuMs": 94,
+    "nodeCpuMs": 16,
     "workerRequests": 1,
     "providerCalls": 2,
     "eventRowsWritten": 0
@@ -26,7 +26,7 @@
     "read": 5,
     "written": 1,
     "queries": 3,
-    "nodeCpuMs": 109,
+    "nodeCpuMs": 31,
     "providerCalls": 3,
     "eventRowsWritten": 0
   },

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { calendarTasks, categoryOf, providerColor, providerName } from '../lib/calendar-view';
 import type { CachedEvents } from '../lib/calendar-client';
-import { calendarConnectUrl, type MailAccount } from '../lib/inbox';
+import { accountDisplayLabel, calendarConnectUrl, type MailAccount } from '../lib/inbox';
 import { liveTasks, state } from '../lib/store';
 import { categoryColorVar, IconButton, Popover } from '../ui/primitives';
 import { Icon } from '../ui/icons';
@@ -24,14 +24,15 @@ function read(key: string): Preferences {
 const categoryKey = (id?: string) => `category:${id ?? ''}`;
 
 export function useDisplay(user: string | null, accounts: MailAccount[], results: Record<string, CachedEvents>, start: number, end: number) {
-  const storageKey = `tm:calendar-display:${user}`;
-  const saved = useMemo(() => (user ? read(storageKey) : {}), [storageKey, user]);
+  const storageKey = user ? `tm:calendar-display:${user}` : '';
+  const saved = useMemo(() => (user && storageKey ? read(storageKey) : {}), [storageKey, user]);
   const [session, setSession] = useState({ storageKey: '', prefs: {} as Preferences });
-  const prefs = session.storageKey === storageKey ? session.prefs : saved;
+  const prefs = user && session.storageKey === storageKey ? session.prefs : saved;
   function change(keys: string[], patch: Preference, only?: string) {
     const next = { ...prefs };
     if (only?.startsWith('category:')) next.tasks = { hidden: false };
     for (const key of keys) next[key] = { ...next[key], ...patch, ...(only ? { hidden: key !== only } : {}) };
+    if (!storageKey) return;
     setSession({ storageKey, prefs: next });
     if (user)
       try {
@@ -100,7 +101,7 @@ function Check({
 }) {
   const count = keys.filter(model.visible).length;
   const checked = !!count && count === keys.length;
-  const textStyle = tinted && color && checked ? { color: `light-dark(color-mix(in srgb, ${color} 72%, #0f1c17), ${color})` } : undefined;
+  const textStyle = tinted && color && checked ? { color: `var(--check-label-color, light-dark(color-mix(in srgb, ${color} 72%, #0f1c17), ${color}))` } : undefined;
   return (
     <label
       class={`flex min-h-9 min-w-0 cursor-pointer items-center gap-2.5 max-md:min-h-11 ${hideText ? '' : 'flex-1'}`}
@@ -122,7 +123,7 @@ function Check({
       {!hideText && (
         <span class="min-w-0 flex-1">
           <span
-            class={`block truncate leading-tight ${tinted && !checked ? 'text-secondary' : ''}`}
+            class={`cal-check-label block truncate leading-tight ${tinted && !checked ? 'text-secondary' : ''}`}
             style={textStyle}
           >
             {label}
@@ -145,7 +146,7 @@ function Visibility({ model, errors, close }: { model: Display; errors: Record<s
   const expand = (key: string, name: string, text = '', accent = false) => (
     <button
       type="button"
-      class={`cal-action ${accent ? 'font-semibold text-accent hover:bg-accent-soft hover:text-accent' : ''}`}
+      class={`cal-action ${accent ? 'cal-action--accent font-semibold text-accent hover:bg-accent-soft hover:text-accent' : ''}`}
       aria-label={`Expand or collapse ${name}`}
       aria-expanded={!collapsed[key]}
       onClick={() => setCollapsed({ ...collapsed, [key]: !collapsed[key] })}
@@ -167,21 +168,22 @@ function Visibility({ model, errors, close }: { model: Display; errors: Record<s
   );
   return (
     <>
-      <div class="flex shrink-0 items-center gap-2 px-1.5 pt-0.5 pb-2">
-        <strong class="min-w-0 flex-1 text-[17px] font-bold tracking-[-0.015em]">Calendar visibility</strong>
+      <div class="mx-auto mb-2.5 hidden h-1 w-10 shrink-0 rounded-full bg-mute/40 max-md:block" aria-hidden="true" />
+      <div class="flex shrink-0 items-center gap-2 px-1.5 pt-0.5 pb-2 max-md:px-1 max-md:pb-3">
+        <strong class="min-w-0 flex-1 text-[17px] font-bold tracking-[-0.015em] max-md:text-[22px] max-[359px]:text-[19px]">Calendar visibility</strong>
         <button
           type="button"
-          class="cal-action text-secondary hover:bg-hover hover:text-ink"
+          class="cal-action cal-action--accent text-secondary hover:bg-hover hover:text-ink max-md:text-[13px] max-md:font-semibold max-md:text-accent max-md:hover:bg-accent-soft max-md:hover:text-accent"
           onClick={() => change(['tasks', ...keys, ...cats], { hidden: false })}
         >
           Show all
         </button>
-        <IconButton icon="x" size="sm" label="Close calendar visibility" onClick={close} />
+        <IconButton icon="x" size="sm" label="Close calendar visibility" class="max-md:-mr-1.5 max-md:size-11" onClick={close} />
       </div>
-      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
-        <div class="cal-row font-semibold">
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 max-md:px-0.5">
+        <div class="cal-row font-semibold max-md:text-[15px]">
           <Check label="My tasks" keys={['tasks']} model={model} />
-          {expand('tasks', 'Categories', `${namedCatCount} categories`, true)}
+          {expand('tasks', 'Categories', `${namedCatCount} ${namedCatCount === 1 ? 'category' : 'categories'}`, true)}
         </div>
         {!collapsed.tasks && (
           <div class="mt-0.5 mb-2 ml-3 border-l border-divider pl-2" data-muted={!tasksVisible || undefined}>
@@ -214,11 +216,11 @@ function Visibility({ model, errors, close }: { model: Display; errors: Record<s
           const name = providerName(provider);
           const pColor = providerColor(provider);
           return (
-            <section key={provider} class="mt-2 border-t border-divider pt-2">
+            <section key={provider} class="mt-2 border-t border-divider pt-2 max-md:mt-3 max-md:pt-3">
               <div class="cal-row min-h-8">
                 <Check label={name} keys={all} model={model} color={pColor} hideText />
                 <span
-                  class="min-w-0 flex-1 truncate text-[11px] font-bold tracking-[0.06em] uppercase"
+                  class="min-w-0 flex-1 truncate text-[11px] font-bold tracking-[0.06em] uppercase max-md:text-[15px] max-md:tracking-[-0.01em] max-md:normal-case max-md:text-ink!"
                   style={{ color: `light-dark(color-mix(in srgb, ${pColor} 78%, #0f1c17), ${pColor})` }}
                 >
                   {name}
@@ -228,14 +230,17 @@ function Visibility({ model, errors, close }: { model: Display; errors: Record<s
               {!collapsed[provider] &&
                 group.map((a) => {
                   const list = sources.filter((c) => c.account.id === a.id);
-                  const accountLabel = a.email.split('@')[0] || a.email;
+                  const accountLabel = accountDisplayLabel(a);
                   return (
-                    <div key={a.id} class="mt-1 mb-2">
+                    <div key={a.id} class="mt-1 mb-2 max-md:mb-3">
                       <div class="flex min-h-9 items-center gap-2 px-1.5">
-                        <span class="min-w-0 max-w-[46%] shrink truncate text-[14px] font-semibold text-ink" title={accountLabel}>
+                        <span class="min-w-0 flex-1 truncate text-[13px] font-normal text-secondary md:hidden" title={a.email}>
+                          <span class="font-medium text-secondary">{accountLabel}</span> · {a.email}
+                        </span>
+                        <span class="hidden min-w-0 max-w-[46%] shrink truncate text-[14px] font-semibold text-ink md:inline" title={accountLabel}>
                           {accountLabel}
                         </span>
-                        <span class="min-w-0 flex-1 truncate text-right text-xs text-secondary" title={a.email}>
+                        <span class="hidden min-w-0 flex-1 truncate text-right text-xs text-secondary md:inline" title={a.email}>
                           {a.email}
                         </span>
                         {expand(a.id, a.email)}
@@ -249,17 +254,20 @@ function Visibility({ model, errors, close }: { model: Display; errors: Record<s
                           </a>
                         </div>
                       )}
+                      {!collapsed[a.id] && list.length === 0 && (
+                        <p class="px-4 py-1.5 text-xs text-mute">No calendars found for this account.</p>
+                      )}
                       {!collapsed[a.id] &&
                         list.map((c) => (
-                          <div key={c.key} class="pl-3">
-                            <div class="cal-row min-h-9">
+                          <div key={c.key} class="pl-3 max-md:pl-1.5">
+                            <div class="cal-row min-h-9 max-md:text-[15px] max-md:font-medium">
                               <Check label={c.label} color={c.color} keys={[c.key]} model={model} tinted />
                               {only(c.key, keys)}
                               <button
                                 type="button"
                                 aria-expanded={editing === c.key}
                                 aria-label={`Customize ${c.label}`}
-                                class="cal-action cal-overflow"
+                                class="cal-action cal-overflow max-md:-ml-1"
                                 onClick={() => setEditing(editing === c.key ? '' : c.key)}
                               >
                                 <Icon name="more" size={16} />
@@ -327,15 +335,22 @@ function Visibility({ model, errors, close }: { model: Display; errors: Record<s
           );
         })}
       </div>
-      <div class="shrink-0 space-y-2 border-t border-divider pt-3">
+      <div class="shrink-0 space-y-2.5 border-t border-divider pt-3 max-md:px-1 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <a
-          class="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] border border-divider bg-panel text-[13px] font-semibold text-ink transition-colors hover:bg-hover"
+          class="flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] border border-divider bg-panel text-[13px] font-semibold text-ink transition-colors hover:bg-hover max-md:h-11 max-md:rounded-[12px] max-md:text-[14px]"
           href="/app/settings"
         >
           <span>Manage connected accounts</span>
-          <span aria-hidden="true">→</span>
+          <Icon name="chevronRight" size={15} class="text-secondary" />
         </a>
-        <p class="px-0.5 text-[11px] text-secondary">Visibility changes apply immediately.</p>
+        <button
+          type="button"
+          class="hidden h-12 w-full items-center justify-center rounded-[12px] bg-brand text-[15px] font-semibold text-on-inverse transition-colors hover:bg-brand-hover active:scale-[0.99] max-md:flex"
+          onClick={close}
+        >
+          Done
+        </button>
+        <p class="px-0.5 text-[11px] text-secondary max-md:hidden">Visibility changes apply immediately.</p>
       </div>
     </>
   );
@@ -352,11 +367,17 @@ export function SourceButton({ model, errors }: { model: Display; errors: Record
       label="Calendar visibility"
       panelClass="cal-panel"
       trigger={(props) => (
-        <button type="button" class="cal-trigger" {...props}>
-          <Icon name="calendar" size={15} class="text-secondary" />
+        <button
+          type="button"
+          class="cal-trigger max-md:rounded-[12px] max-md:border-transparent max-md:bg-accent-soft max-md:px-3.5 max-md:text-[14px] max-md:font-semibold max-md:text-accent max-md:hover:bg-accent-soft/80"
+          {...props}
+        >
+          <Icon name="calendar" size={15} class="text-secondary max-md:hidden" />
           <span>Calendars</span>
-          <span class="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums">{model.active.length}</span>
-          <Icon name="chevronDown" size={14} class="text-secondary" />
+          <span class="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums max-md:bg-transparent max-md:px-0 max-md:text-[14px]">
+            {model.active.length}
+          </span>
+          <Icon name="chevronDown" size={14} class="text-secondary max-md:text-accent" />
         </button>
       )}
     >

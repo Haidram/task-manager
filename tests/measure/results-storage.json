@@ -12,8 +12,8 @@
     },
     "d1_migrations": {
       "bytes": 8192,
-      "rows": 7,
-      "bytesPerRow": 1170,
+      "rows": 8,
+      "bytesPerRow": 1024,
       "parts": {
         "d1_migrations": 4096,
         "sqlite_autoindex_d1_migrations_1": 4096
@@ -28,6 +28,15 @@
         "inbox_user_status": 331776,
         "sqlite_autoindex_inbox_items_1": 208896,
         "sqlite_autoindex_inbox_items_2": 647168
+      }
+    },
+    "integration_settings": {
+      "bytes": 8192,
+      "rows": 0,
+      "bytesPerRow": 0,
+      "parts": {
+        "integration_settings": 4096,
+        "sqlite_autoindex_integration_settings_1": 4096
       }
     },
     "mail_accounts": {
@@ -173,11 +182,12 @@
       }
     },
     "tasks": {
-      "bytes": 2285568,
+      "bytes": 2289664,
       "rows": 6200,
       "bytesPerRow": 369,
       "parts": {
         "tasks": 1515520,
+        "tasks_calendar_source": 4096,
         "tasks_trashed": 16384,
         "tasks_user_completed": 122880,
         "tasks_user_created": 389120,

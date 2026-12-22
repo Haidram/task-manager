@@ -113,17 +113,6 @@ function PlanInner() {
     close();
   };
 
-  const availableStartTimes = (block: DayPlanBlock) => {
-    if (!plan) return [] as number[];
-    const occupied = [...fixedBlocks, ...taskBlocks.filter((other) => other.id !== block.id && other.startAt != null)];
-    const times: number[] = [];
-    for (let time = plan.startAt; time + block.durationMin * 60_000 <= plan.endAt; time += 15 * 60_000) {
-      if (!occupied.some((other) => overlapsDayPlan(time, block.durationMin, other))) times.push(time);
-    }
-    return times;
-  };
-  const setTime = (id: string, value: string) => setEditedTimes((current) => ({ ...current, [id]: value === '' ? null : Number(value) }));
-
   return (
     <>
     <Dialog
@@ -179,10 +168,8 @@ function PlanInner() {
                     conflict={conflicts.has(block.id)}
                     small={small}
                     categoryColor={planCategoryColor(block.categoryId)}
-                    onEdit={small && editing && block.kind === 'task' ? () => setSelected(block) : undefined}
-                    timeOptions={!small && editing && block.kind === 'task' ? availableStartTimes(block) : []}
-                    onTimeChange={setTime}
-                    onOpen={small && editing ? undefined : block.taskId ? () => { close(); openTask(block.taskId as string); } : undefined}
+                    onEdit={editing && block.kind === 'task' ? () => setSelected(block) : undefined}
+                    onOpen={editing ? undefined : block.taskId ? () => { close(); openTask(block.taskId as string); } : undefined}
                   />
                 ))}
               </ul>
@@ -194,9 +181,7 @@ function PlanInner() {
                       <li key={block.id} class="flex items-center gap-3">
                         <span class="min-w-0 flex-1 truncate text-sm font-semibold max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]">{block.title}</span>
                         <span class="text-xs text-secondary">{durationText(block.durationMin)}</span>
-                        {editing && (small
-                          ? <Button aria-label={`Set time for ${block.title}`} onClick={() => setSelected(block)} class="min-h-11">Set time</Button>
-                          : <PlanTimePicker block={block} options={availableStartTimes(block)} onTimeChange={setTime} />)}
+                        {editing && <Button aria-label={`Set time for ${block.title}`} onClick={() => setSelected(block)} class="min-h-11">Set time</Button>}
                       </li>
                     ))}
                   </ul>
@@ -213,7 +198,7 @@ function PlanInner() {
         <p class="mt-4 text-[13px] text-secondary max-sm:text-[15px]">{small ? 'Review the times before applying your plan.' : 'Your calendar stays unchanged until you apply the plan.'}</p>
       </div>
     </Dialog>
-    {small && selected && <PlanTimingDialog block={selected} close={() => setSelected(null)} stage={(value) => {
+    {selected && <PlanTimingDialog block={selected} close={() => setSelected(null)} stage={(value) => {
       const next = { ...timings };
       if (value) next[selected.id] = value;
       else {
@@ -227,8 +212,8 @@ function PlanInner() {
   );
 }
 
-function PlanBlockRow({ block, editing, conflict = false, small = false, categoryColor, timeOptions, onTimeChange, onEdit, onOpen }: { onEdit?: () => void; block: DayPlanBlock; editing: boolean; conflict?: boolean; small?: boolean; categoryColor: string; timeOptions: number[]; onTimeChange: (id: string, value: string) => void; onOpen?: () => void }) {
-  const dueText = block.dueAt == null ? '' : block.allDay ? relativeDay(block.dueAt) : small && dateKey(block.dueAt) !== dateKey(Date.now()) ? formatDateTime(block.dueAt) : small ? formatTimeShort(block.dueAt) : formatTime(block.dueAt);
+function PlanBlockRow({ block, editing, conflict = false, small = false, categoryColor, onEdit, onOpen }: { onEdit?: () => void; block: DayPlanBlock; editing: boolean; conflict?: boolean; small?: boolean; categoryColor: string; onOpen?: () => void }) {
+  const dueText = block.dueAt == null ? '' : block.allDay ? relativeDay(block.dueAt) : dateKey(block.dueAt) !== dateKey(Date.now()) ? formatDateTime(block.dueAt) : small ? formatTimeShort(block.dueAt) : formatTime(block.dueAt);
   const taskBlock = block.kind === 'task';
   const [clock, meridiem] = splitTime(block.startAt ?? block.dueAt ?? null);
   return (
@@ -237,8 +222,6 @@ function PlanBlockRow({ block, editing, conflict = false, small = false, categor
       <div class="w-[90px] shrink-0 pl-1 max-sm:w-[64px] max-sm:pl-0">
         {onEdit ? (
           <Button onClick={onEdit} aria-label={`Edit times for ${block.title}`} class="min-h-11 w-full">Edit</Button>
-        ) : editing && taskBlock ? (
-          <PlanTimePicker block={block} options={timeOptions} onTimeChange={onTimeChange} />
         ) : (
           <span class={`text-sm font-semibold tabular-nums ${taskBlock ? 'text-accent' : 'text-secondary'} max-sm:block max-sm:text-[16px] ${taskBlock ? '' : 'max-sm:text-ink/90'}`}>
             {block.startAt == null && block.dueAt == null ? 'Unscheduled' : (
@@ -253,7 +236,7 @@ function PlanBlockRow({ block, editing, conflict = false, small = false, categor
       <div class="min-w-0 flex-1">
         {onOpen ? <button type="button" onClick={onOpen} class="block max-w-full truncate text-left text-[15px] font-semibold hover:text-accent max-sm:text-[16px] max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]">{block.title}</button> : <p class="truncate text-[15px] font-semibold max-sm:text-[16px] max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]">{block.title}</p>}
         <p class="mt-0.5 truncate text-[13px] text-secondary max-sm:mt-1 max-sm:text-[14px] max-sm:whitespace-normal">
-          {block.kind === 'event' ? (small ? `${durationText(block.durationMin)} · Calendar event` : `Calendar event · ${durationText(block.durationMin)}`) : block.startAt == null ? `Deadline · ${dueText}` : `${durationText(block.durationMin)}${small && (editing || dateKey(block.startAt) !== dateKey(Date.now())) ? ` · Starts ${formatDateTime(block.startAt)}` : ''}${dueText ? ` · Due ${dueText}` : ''}`}
+          {block.kind === 'event' ? (small ? `${durationText(block.durationMin)} · Calendar event` : `Calendar event · ${durationText(block.durationMin)}`) : block.startAt == null ? `Deadline · ${dueText}` : `${durationText(block.durationMin)}${(editing || dateKey(block.startAt) !== dateKey(Date.now())) ? ` · Starts ${formatDateTime(block.startAt)}` : ''}${dueText ? ` · Due ${dueText}` : ''}`}
           {block.mightBeLate && <span class="ml-2 font-medium text-[var(--priority-high)]">Might be late</span>}
           {conflict && <span class="ml-2 font-medium text-warning">Overlaps</span>}
         </p>
@@ -270,15 +253,6 @@ function splitTime(t: number | null): [string, string] {
   return m ? [m[1] ?? text, m[2] ?? ''] : [text, ''];
 }
 
-function PlanTimePicker({ block, options, onTimeChange }: { block: DayPlanBlock; options: number[]; onTimeChange: (id: string, value: string) => void }) {
-  return (
-    <select aria-label={`Start time for ${block.title}`} value={block.startAt ?? ''} onChange={(event) => onTimeChange(block.id, event.currentTarget.value)} class="h-9 max-w-[90px] rounded-sm border border-divider bg-elevated px-1 text-xs font-semibold text-ink focus-visible:outline-none">
-      <option value="">No time</option>
-      {options.map((time) => <option key={time} value={time}>{formatTime(time)}</option>)}
-    </select>
-  );
-}
-
 function planCategoryColor(categoryId: string | null) {
   const category = categoryId ? state.value.categories.find((item) => item.id === categoryId) : null;
   return category ? categoryColorVar(category) : 'var(--accent)';
@@ -290,3 +264,5 @@ function durationText(minutes: number) {
   const remainder = minutes % 60;
   return remainder ? `${hours} hr ${remainder} min` : `${hours} hr`;
 }
+
+

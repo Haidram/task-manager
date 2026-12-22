@@ -7,11 +7,12 @@ import { MonthDays } from './MobileDates';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-export function EntryDate({ label, type, value, onChange }: {
+export function EntryDate({ label, type, value, onChange, inline = false }: {
   label: string;
   type: 'date' | 'datetime-local';
   value: string;
   onChange: (value: string) => void;
+  inline?: boolean;
 }) {
   const timed = type === 'datetime-local';
   const at = !value ? null : timed ? new Date(value) : fromDateKey(value);
@@ -20,7 +21,7 @@ export function EntryDate({ label, type, value, onChange }: {
     ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
     ...(timed ? { hour: 'numeric', minute: '2-digit' } : {}),
   });
-  return <Popover sheet kind="dialog" label={label} panelClass="entry-picker entry-calendar"
+  return <Popover inline={inline} sheet={!inline} kind="dialog" label={label} panelClass={`entry-picker entry-calendar${inline ? ' entry-calendar-inline' : ''}`}
     trigger={(props) => <button {...props} type="button" class="entry-choice">
       <span>{label}</span><strong>{summary ?? 'Not set'}</strong><Icon name="chevronDown" size={16} />
     </button>}>

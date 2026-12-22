@@ -247,6 +247,7 @@ export function Popover({
   panelClass,
   sheet = false,
   sheetQuery = MOBILE_QUERY,
+  inline = false,
 }: {
   trigger: (props: { onClick: () => void; 'aria-expanded': boolean; 'aria-haspopup': 'menu' | 'dialog'; ref: (el: HTMLElement | null) => void }) => JSX.Element;
   children: (close: () => void) => ComponentChildren;
@@ -263,10 +264,12 @@ export function Popover({
   /** On small phones (< 640px), open as a bottom sheet over a dimmed backdrop instead of an anchored panel. */
   sheet?: boolean;
   sheetQuery?: string;
+  /** Render within the current surface instead of portaling or positioning the panel. */
+  inline?: boolean;
 }) {
   const dialog = kind === 'dialog';
   const small = useMedia(sheetQuery);
-  const asSheet = sheet && small;
+  const asSheet = !inline && sheet && small;
   const popId = useId();
   /** The popover this one was opened from, if any: its outside-click and Escape handling defer to this one. */
   const parentId = useRef<string | null>(null);
@@ -339,11 +342,11 @@ export function Popover({
 
   useLayoutEffect(() => {
     if (!open) return;
-    place();
-    const observer = panelClass?.includes("cal-panel") && dialog && panel.current ? new ResizeObserver(place) : null;
+    if (!inline) place();
+    const observer = panelClass?.includes("cal-panel") && dialog && !inline && panel.current ? new ResizeObserver(place) : null;
     if (panel.current) observer?.observe(panel.current);
     focused.current = false;
-    if (!parentId.current) {
+    if (!inline && !parentId.current) {
       if (activeTop && activeTop.id !== popId) activeTop.close();
       activeTop = { id: popId, close: () => close(false) };
     }
@@ -387,8 +390,8 @@ export function Popover({
 
   // Switching between sheet and anchored layouts (rotating a phone, resizing) re-places an open panel.
   useEffect(() => {
-    if (open) place();
-  }, [asSheet]);
+    if (open && !inline) place();
+  }, [asSheet, inline]);
 
   const onPanelKey = (e: KeyboardEvent) => {
     if (e.key === 'Tab' && (dialog || asSheet)) {
@@ -433,7 +436,7 @@ export function Popover({
         },
       })}
       {open &&
-        host &&
+        (host || inline) &&
         createPortal(
           <>
             {asSheet && <div class="fixed inset-0 z-50 animate-fade-in bg-black/50" aria-hidden="true" />}
@@ -446,7 +449,7 @@ export function Popover({
               data-popover-parent={parentId.current ?? undefined}
               tabIndex={-1}
               style={
-                asSheet
+                inline ? undefined : asSheet
                   ? undefined
                   : {
                       top: px(pos?.top ?? -9999),
@@ -456,12 +459,12 @@ export function Popover({
                       visibility: pos && pos.top >= 0 ? 'visible' : 'hidden',
                     }
               }
-              class={`fixed z-50 ${asSheet ? 'inset-x-0 bottom-0 max-h-[88dvh] animate-sheet-in rounded-t-3xl! rounded-b-none! pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'animate-pop-in'} ${panelClass ?? 'overflow-y-auto overscroll-contain rounded-md border border-divider bg-elevated p-1 shadow-float'}`}
+              class={`${inline ? '' : `fixed z-50 ${asSheet ? 'inset-x-0 bottom-0 max-h-[88dvh] animate-sheet-in rounded-t-3xl! rounded-b-none! pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'animate-pop-in'}`} ${panelClass ?? 'overflow-y-auto overscroll-contain rounded-md border border-divider bg-elevated p-1 shadow-float'}`}
             >
               {children(() => close())}
             </div>
           </>,
-          host,
+          inline ? triggerEl.current?.parentElement ?? document.body : host ?? document.body,
         )}
     </>
   );
@@ -748,18 +751,21 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Switch({ checked, onChange, label, description }: { checked: boolean; onChange: (v: boolean) => void; label: string; description?: string }) {
+export function Switch({ checked, onChange, label, description, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; description?: string; disabled?: boolean }) {
   const id = useId();
   return (
-    <label for={id} class="flex cursor-pointer items-start justify-between gap-4 py-3">
+    <label for={id} class={`flex items-center justify-between gap-4 py-2.5 ${disabled ? 'cursor-default' : 'cursor-pointer'}`}>
       <span class="min-w-0">
-        <span class="block text-sm font-medium">{label}</span>
-        {description && <span class="mt-0.5 block text-sm text-secondary">{description}</span>}
+        <span id={`${id}-label`} class="block text-sm font-medium">{label}</span>
+        {description && <span id={`${id}-description`} class="mt-0.5 block text-sm text-secondary">{description}</span>}
       </span>
-      <span class="relative mt-0.5 inline-flex shrink-0">
-        <input id={id} type="checkbox" role="switch" aria-checked={checked} class="peer sr-only" checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
-        <span class="h-5 w-9 rounded-full bg-divider transition-colors peer-checked:bg-brand peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring" />
-        <span class="absolute top-0.5 left-0.5 size-4 rounded-full bg-elevated shadow transition-transform peer-checked:translate-x-4" />
+      <span class={`inline-flex shrink-0 items-center gap-2 ${disabled ? 'opacity-60' : ''}`}>
+        <span aria-hidden="true" class="text-xs font-medium text-secondary">{checked ? 'On' : 'Off'}</span>
+        <span class="relative inline-flex">
+          <input id={id} type="checkbox" role="switch" aria-checked={checked} aria-labelledby={`${id}-label`} aria-describedby={description ? `${id}-description` : undefined} class="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0 disabled:cursor-default" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} />
+          <span aria-hidden="true" class="h-5 w-9 rounded-full border border-secondary bg-divider transition-colors peer-checked:border-brand peer-checked:bg-brand peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring" />
+          <span aria-hidden="true" class="absolute top-0.5 left-0.5 size-4 rounded-full bg-elevated shadow transition-transform peer-checked:translate-x-4" />
+        </span>
       </span>
     </label>
   );

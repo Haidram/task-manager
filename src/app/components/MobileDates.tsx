@@ -21,10 +21,68 @@ function onGridKey(e: KeyboardEvent, day: number, onPick: (d: number) => void, v
   requestAnimationFrame(() => root?.querySelector<HTMLElement>(`[data-date="${dateKey(next)}"]`)?.focus());
 }
 
-function DayButton({ d, selected, muted, tasks, emphasis, onPick, color }: { d: number; selected: boolean; muted: boolean; tasks: readonly Task[]; emphasis?: boolean; onPick: (d: number) => void; color?: (t: Task) => string }) {
+function DayButton({
+  d,
+  selected,
+  muted,
+  tasks,
+  emphasis,
+  onPick,
+  color,
+  calendarVariant = false,
+  describeDay,
+}: {
+  d: number;
+  selected: boolean;
+  muted: boolean;
+  tasks: readonly Task[];
+  emphasis?: boolean;
+  onPick: (d: number) => void;
+  color?: (t: Task) => string;
+  calendarVariant?: boolean;
+  describeDay?: (d: number, tasks: readonly Task[], today: boolean) => string;
+}) {
   const today = isSameDay(d, Date.now());
   const dots = sortTasks([...tasks], 'due').slice(0, 3);
   const n = tasks.length;
+  const label = describeDay ? describeDay(d, tasks, today) : `${formatDateLong(d)}${n ? `, ${n} ${n === 1 ? 'event' : 'events'}` : ''}`;
+
+  if (calendarVariant) {
+    return (
+      <button
+        type="button"
+        data-date={dateKey(d)}
+        data-today={today ? 'true' : undefined}
+        data-selected={selected ? 'true' : undefined}
+        tabIndex={selected ? 0 : -1}
+        aria-pressed={selected}
+        aria-current={today ? 'date' : undefined}
+        aria-label={label}
+        onClick={() => onPick(d)}
+        class="group flex h-[50px] w-full flex-col items-center justify-center focus-visible:outline-none max-[359px]:h-[46px]"
+      >
+        <span
+          class={`inline-flex h-[44px] w-[42px] flex-col items-center justify-center gap-[3px] rounded-[12px] transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring max-[359px]:h-[42px] max-[359px]:w-[38px] ${
+            selected
+              ? 'bg-accent-soft font-bold text-ink ring-2 ring-accent ring-inset'
+              : today
+                ? 'border border-accent/55 bg-elevated font-bold text-accent group-hover:bg-accent-soft/60'
+                : `${muted ? 'font-normal text-mute' : 'font-semibold text-ink'} group-hover:bg-hover`
+          }`}
+        >
+          <span class={`text-[15px] leading-none tabular-nums max-[359px]:text-[14px] ${selected && today ? 'text-accent' : ''}`}>
+            {new Date(d).getDate()}
+          </span>
+          <span class="flex h-[5px] items-center gap-[3px]" aria-hidden="true">
+            {dots.map((t) => (
+              <span key={t.id} class="size-[5px] rounded-full" style={{ backgroundColor: color ? color(t) : categoryColorVar(taskCategory(t)) }} />
+            ))}
+          </span>
+        </span>
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"
@@ -32,7 +90,7 @@ function DayButton({ d, selected, muted, tasks, emphasis, onPick, color }: { d: 
       tabIndex={selected ? 0 : -1}
       aria-pressed={selected}
       aria-current={today ? 'date' : undefined}
-      aria-label={`${formatDateLong(d)}${n ? `, ${n} ${n === 1 ? 'event' : 'events'}` : ''}`}
+      aria-label={label}
       onClick={() => onPick(d)}
       class="group flex h-12 w-full flex-col items-center justify-start focus-visible:outline-none"
     >
@@ -68,7 +126,23 @@ function Weekdays({ start }: { start: number }) {
 }
 
 /** The complete month (five or six rows) in the user's local time. Tapping a date selects it; there is no drag. */
-export function MonthDays({ day, weekStart, byDay, onPick, color }: { color?: (t: Task) => string; day: number; weekStart: 0 | 1; byDay?: Map<string, Task[]>; onPick: (d: number) => void }) {
+export function MonthDays({
+  day,
+  weekStart,
+  byDay,
+  onPick,
+  color,
+  calendarVariant = false,
+  describeDay,
+}: {
+  color?: (t: Task) => string;
+  day: number;
+  weekStart: 0 | 1;
+  byDay?: Map<string, Task[]>;
+  onPick: (d: number) => void;
+  calendarVariant?: boolean;
+  describeDay?: (d: number, tasks: readonly Task[], today: boolean) => string;
+}) {
   const first = startOfMonth(day);
   const gridStart = startOfWeek(first, weekStart);
   const inMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
@@ -76,13 +150,23 @@ export function MonthDays({ day, weekStart, byDay, onPick, color }: { color?: (t
   const weeks = Math.ceil((lead + inMonth) / 7);
   const days = Array.from({ length: weeks * 7 }, (_, i) => addDays(gridStart, i).getTime());
   return (
-    <div class="mt-4" data-weeks={weeks}>
+    <div class={calendarVariant ? 'mt-3' : 'mt-4'} data-weeks={weeks}>
       <Weekdays start={gridStart.getTime()} />
       {/* Arrow keys move between the date buttons inside (roving focus). */}
-      <fieldset class="mt-2 grid min-w-0 grid-cols-7 gap-y-1" onKeyDown={(e) => onGridKey(e, day, onPick, true)}>
+      <fieldset class={calendarVariant ? 'mt-1.5 grid min-w-0 grid-cols-7 gap-y-0.5' : 'mt-2 grid min-w-0 grid-cols-7 gap-y-1'} onKeyDown={(e) => onGridKey(e, day, onPick, true)}>
         <legend class="sr-only">{formatMonthYear(day)}</legend>
         {days.map((d) => (
-          <DayButton color={color} key={d} d={d} selected={isSameDay(d, day)} muted={new Date(d).getMonth() !== first.getMonth()} tasks={byDay?.get(dateKey(d)) ?? []} onPick={onPick} />
+          <DayButton
+            color={color}
+            key={d}
+            d={d}
+            selected={isSameDay(d, day)}
+            muted={new Date(d).getMonth() !== first.getMonth()}
+            tasks={byDay?.get(dateKey(d)) ?? []}
+            onPick={onPick}
+            calendarVariant={calendarVariant}
+            describeDay={describeDay}
+          />
         ))}
       </fieldset>
     </div>

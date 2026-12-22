@@ -298,6 +298,13 @@
 }
 
 @media (max-width: 639px) {
+  .plan-timing {
+    width: min(100% - 24px, 520px);
+    max-height: min(88dvh, 760px);
+    border-radius: 20px;
+    background: var(--elevated);
+  }
+  .plan-timing > div:first-child { max-height: min(88dvh, 760px); }
   .plan-timing-body { padding: 0 18px 18px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
   .plan-timing-body h3 { overflow-wrap: anywhere; font-weight: 600; }
   .plan-timing-body p { font-size: 14px; }
@@ -306,4 +313,16 @@
   .plan-timing-body > button { min-height: 44px; }
   .plan-timing > div:first-child > div:last-child { padding: 12px 18px max(18px, env(safe-area-inset-bottom)); }
   .plan-timing > div:first-child > div:last-child button { flex: 1; height: 46px; border-radius: 10px; }
+  .plan-timing .plan-timing-rows { padding: 8px 12px; }
+  .plan-timing .entry-calendar-inline {
+    position: relative;
+    inset: auto;
+    z-index: 1;
+    width: 100%;
+    max-height: none;
+    margin: 0 0 12px;
+    padding: 12px;
+    border-radius: 14px;
+    box-shadow: none;
+  }
 }

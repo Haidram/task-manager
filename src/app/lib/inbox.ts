@@ -13,6 +13,8 @@ export interface MailAccount {
   id: string;
   provider: MailProvider;
   email: string;
+  /** User-defined category/label (e.g. Home, Personal, Work). */
+  label?: string;
   filterMode: 'starred' | 'label';
   filterValue: string;
   lastSyncAt: number | null;
@@ -228,9 +230,14 @@ export async function disconnect(id: string) {
   await loadInbox('new');
 }
 
-export async function updateSyncSettings(id: string, settings: { emailEnabled?: boolean; calendarEnabled?: boolean }) {
+export function accountDisplayLabel(account: Pick<MailAccount, 'email' | 'label'>): string {
+  return account.label?.trim() || account.email.split('@')[0] || account.email;
+}
+
+export async function updateSyncSettings(id: string, settings: { emailEnabled?: boolean; calendarEnabled?: boolean; label?: string }) {
   const res = await api<{ account: MailAccount }>(`/api/integrations/${id}`, { method: 'PATCH', body: JSON.stringify(settings) });
-  accounts.value = accounts.value.map((a) => a.id === id ? res.account : a);
+  accounts.value = accounts.value.map((a) => (a.id === id ? res.account : a));
   if (settings.calendarEnabled === false) invalidateCalendar(calendarUser.value ?? undefined, id);
+  if ('label' in settings) toast(res.account.label ? `Saved label “${res.account.label}”` : 'Account label cleared');
 }
 export const calendarConnectUrl = (a: MailAccount) => `/api/oauth/${a.provider}/start?purpose=calendar&account=${encodeURIComponent(a.id)}&next=/app/settings`;

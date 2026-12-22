@@ -23,14 +23,22 @@ export const PATCH: APIRoute = async (ctx) => {
   if (wait) return tooManyRequests(wait);
   const account = await load(user.id, ctx.params.id);
   if (!account) return error(404, 'Mailbox not found.');
-  const body = await readJson<{ filterMode?: string; filterValue?: string; emailEnabled?: boolean; calendarEnabled?: boolean }>(ctx);
-  if (body && ('emailEnabled' in body || 'calendarEnabled' in body)) {
-    if (('emailEnabled' in body && typeof body.emailEnabled !== 'boolean') || ('calendarEnabled' in body && typeof body.calendarEnabled !== 'boolean')) return error(400, 'Invalid sync setting.');
+  const body = await readJson<{ filterMode?: string; filterValue?: string; emailEnabled?: boolean; calendarEnabled?: boolean; label?: string }>(ctx);
+  if (body && ('emailEnabled' in body || 'calendarEnabled' in body || 'label' in body)) {
+    if (
+      ('emailEnabled' in body && typeof body.emailEnabled !== 'boolean') ||
+      ('calendarEnabled' in body && typeof body.calendarEnabled !== 'boolean') ||
+      ('label' in body && typeof body.label !== 'string')
+    ) return error(400, 'Invalid integration setting.');
     if (body.calendarEnabled && !account.calendar_authorized) return error(403, 'Authorize Calendar access first.');
     const email = body.emailEnabled ?? (account.email_enabled !== 0);
     const calendar = body.calendarEnabled ?? (account.calendar_enabled === 1);
-    await (await db()).prepare('INSERT INTO integration_settings (account_id, email_enabled, calendar_enabled) VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET email_enabled = excluded.email_enabled, calendar_enabled = excluded.calendar_enabled').bind(account.id, Number(email), Number(calendar)).run();
-    return json({ account: publicAccount({ ...account, email_enabled: Number(email), calendar_enabled: Number(calendar) }) });
+    const label = 'label' in body ? (body.label ?? '').trim().slice(0, 40) : (account.label ?? '');
+    await (await db())
+      .prepare('INSERT INTO integration_settings (account_id, email_enabled, calendar_enabled, calendar_authorized, label) VALUES (?, ?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET email_enabled = excluded.email_enabled, calendar_enabled = excluded.calendar_enabled, label = excluded.label')
+      .bind(account.id, Number(email), Number(calendar), Number(account.calendar_authorized === 1), label)
+      .run();
+    return json({ account: publicAccount({ ...account, email_enabled: Number(email), calendar_enabled: Number(calendar), label }) });
   }
   const mode = body?.filterMode === 'label' ? 'label' : 'starred';
   const value = (body?.filterValue ?? '').trim().slice(0, 100);

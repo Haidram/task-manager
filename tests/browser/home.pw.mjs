@@ -46,6 +46,56 @@ test('settings can clear task history', async ({ page }) => {
   await expect(page.getByText(/History (cleared|was already empty)/)).toBeVisible();
 });
 
+test('category settings preserve task assignments through edits and keep the task after deletion', async ({ page }) => {
+  await page.goto('/login');
+  await signIn(page, `categories-${Date.now()}@example.com`);
+  await page.goto('/app/settings#categories');
+  await page.getByRole('button', { name: 'Add Category' }).click();
+  const add = page.getByRole('dialog', { name: 'Add category', exact: true });
+  await add.getByLabel('Category name').fill('Studio');
+  await add.getByRole('button', { name: 'Add Category' }).click();
+  const list = page.getByRole('list', { name: 'Categories' });
+  await expect(list.getByRole('listitem').filter({ hasText: 'Studio' })).toContainText('0 tasks');
+
+  await addTask(page, 'Review category artwork #Studio');
+  const row = list.getByRole('listitem').filter({ hasText: 'Studio' });
+  await expect(row).toContainText('1 task');
+  const swatch = row.getByRole('button', { name: /Change colour for Studio/ });
+  await swatch.press('Enter');
+  const palette = page.getByRole('menu', { name: 'Colour for Studio' });
+  await expect(palette.getByRole('menuitemradio', { name: 'Blue' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(palette.getByRole('menuitemradio', { name: 'Violet' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(swatch).toBeFocused();
+  await expect(swatch).toHaveAccessibleName(/currently Violet/);
+
+  await row.getByRole('button', { name: 'Actions for Studio' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const rename = page.getByRole('dialog', { name: 'Rename category' });
+  await rename.getByLabel('Category name').fill('Design Studio');
+  await rename.getByRole('button', { name: 'Rename' }).click();
+  await expect(row).toContainText('Design Studio');
+  await expect(row).toContainText('1 task');
+
+  await page.setViewportSize({ width: 320, height: 760 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await row.getByRole('button', { name: 'Actions for Design Studio' }).click();
+  await page.getByRole('menuitem', { name: 'Delete…' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete “Design Studio”?' });
+  await expect(confirm).toContainText('1 task Uncategorised');
+  const saved = page.waitForResponse((response) =>
+    response.url().endsWith('/api/data') && response.request().method() === 'POST' &&
+    (response.request().postDataJSON().upserts ?? []).some((task) => task.title === 'Review category artwork' && task.categoryId === null),
+  );
+  await confirm.getByRole('button', { name: 'Delete Category' }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(row).toHaveCount(0);
+  const data = await (await page.request.get('/api/data')).json();
+  expect(data.tasks.find((task) => task.title === 'Review category artwork')).toMatchObject({ categoryId: null, deletedAt: null });
+  expect(data.state.categories.some((category) => category.name === 'Design Studio')).toBe(false);
+});
+
 test('quick add creates a task from natural language and undo removes it', async ({ page }) => {
   await page.goto('/login');
   // A fresh account per run: data persists in the local D1 between runs.

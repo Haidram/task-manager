@@ -5,7 +5,7 @@ import { cachedEvents, type CachedEvents, syncCalendar } from '../lib/calendar-c
 import { CALENDAR_TTL } from '../lib/calendar-cache';
 import { calendarEpoch, calendarUser } from '../lib/calendar-privacy';
 import { eventTimeline, providerColor, providerName, selectedEvent } from '../lib/calendar-view';
-import { addDays, formatTime, formatTimeShort, startOfDay, startOfMonth, startOfWeek } from '../lib/dates';
+import { addDays, formatDate, formatTime, formatTimeShort, fromDateKey, isSameDay, startOfDay, startOfMonth, startOfWeek } from '../lib/dates';
 import { accounts, loadAccounts } from '../lib/inbox';
 import { state } from '../lib/store';
 import { newTask, openTask } from '../lib/ui-state';
@@ -132,7 +132,7 @@ export function useCalendarSources(cursor: number, view: string, weekStart: 0 | 
               label="Refresh calendars"
               icon="refresh"
               size="sm"
-              class={`size-9 rounded-[9px] border border-divider bg-elevated max-md:size-11 ${loading ? '[&_svg]:motion-safe:animate-spin' : ''}`}
+              class={`size-9 rounded-[9px] border border-divider bg-elevated max-md:-mr-2 max-md:size-11 max-md:rounded-full max-md:border-0 max-md:bg-transparent ${loading ? '[&_svg]:motion-safe:animate-spin' : ''}`}
               disabled={loading || !ready || !user || !enabled.length}
               onClick={() => void refresh(true)}
             />
@@ -155,9 +155,18 @@ export function useCalendarSources(cursor: number, view: string, weekStart: 0 | 
           </p>
         )}
         {Object.entries(errors).map(([id, message]) => (
-          <p key={id} role="alert" class="mt-1 text-xs text-danger [overflow-wrap:anywhere]">
-            {message}
-          </p>
+          <div key={id} role="alert" class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-danger [overflow-wrap:anywhere]">
+            <span class="min-w-0 flex-1">{message}</span>
+            <button
+              type="button"
+              disabled={loading || !ready || !user || !enabled.length}
+              onClick={() => void refresh(true)}
+              class="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-[8px] border border-danger/40 bg-danger-soft px-2.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/15 disabled:opacity-50 max-md:min-h-9 max-md:px-3"
+            >
+              <Icon name="refresh" size={12} />
+              Retry
+            </button>
+          </div>
         ))}
         {ready && !user && (
           <p role="alert" class="mt-1 text-xs text-danger">
@@ -197,12 +206,12 @@ function SyncTime({ at }: { at: number }) {
       <span class="whitespace-nowrap tabular-nums">
         {relative === 'just now' ? (
           <>
-            <span class="max-md:hidden">Synced just now</span>
-            <span class="md:hidden">Just now</span>
+            <span class="max-[359px]:hidden">Synced just now</span>
+            <span class="min-[360px]:hidden">Just now</span>
           </>
         ) : (
           <>
-            <span class="max-md:hidden">Synced </span>
+            <span class="max-[359px]:hidden">Synced </span>
             {relative}
           </>
         )}
@@ -218,7 +227,12 @@ function SyncTime({ at }: { at: number }) {
 }
 
 export function eventTimeRange(event: import('../../lib/calendar').CalendarEvent): string {
-  if (event.allDay) return `${event.start} – ${event.end} (all day)`;
+  if (event.allDay) {
+    const start = fromDateKey(event.start).getTime();
+    const endInclusive = addDays(fromDateKey(event.end), -1).getTime();
+    if (!Number.isFinite(start) || !Number.isFinite(endInclusive) || isSameDay(start, endInclusive)) return 'All day';
+    return `${formatDate(start)} – ${formatDate(endInclusive)} · All day`;
+  }
   const start = Date.parse(event.start);
   const end = Date.parse(event.end);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return '';

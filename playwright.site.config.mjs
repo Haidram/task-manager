@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-const baseURL = 'http://127.0.0.1:4379';
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:4379';
 export default defineConfig({
   testDir: './tests/browser',
   testMatch: '**/*.pw.mjs',
@@ -9,10 +9,10 @@ export default defineConfig({
   expect: { timeout: 15000 },
   use: { baseURL, browserName: 'chromium' },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 4379',
+    command: 'npm run dev -- --host 127.0.0.1 --port 4379 --background',
     url: baseURL,
     timeout: 120000,
-    reuseExistingServer: false,
+    reuseExistingServer: true,
     env: { PLAYWRIGHT: '1' },
   },
 });

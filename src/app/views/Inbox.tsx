@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { formatDate, formatTime, timeAgo } from '../lib/dates';
 import { parseQuickAdd } from '../lib/nlp';
 import {
-  accounts, accountsLoaded, available, connectUrl, counts, type InboxItem, inboxError, inboxLoading, type ItemStatus,
+  accountDisplayLabel, accounts, accountsLoaded, available, connectUrl, counts, type InboxItem, inboxError, inboxLoading, type ItemStatus,
   items, loadAccounts, loadInbox, type MailProvider, PROVIDER_LABEL, setItemStatus, syncInbox, syncing,
 } from '../lib/inbox';
 import { MOBILE_QUERY, useBackDismiss } from '../lib/mobile';
@@ -17,22 +17,47 @@ const TABS: { id: ItemStatus; label: string }[] = [
   { id: 'archived', label: 'Archived' },
 ];
 
-/** A mail provider, or one connected mailbox (`account:<id>`), or everything. */
-type Source = 'all' | MailProvider | `account:${string}`;
+/** A mail provider, a user-defined account label (`label:<name>`), one connected mailbox (`account:<id>`), or everything. */
+type Source = 'all' | MailProvider | `account:${string}` | `label:${string}`;
 
 function isStatus(value: string): value is ItemStatus {
   return value === 'new' || value === 'converted' || value === 'archived';
 }
 
+function customLabels(): string[] {
+  const seen = new Map<string, string>();
+  for (const a of accounts.value) {
+    const trimmed = a.label?.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) seen.set(key, trimmed);
+  }
+  return [...seen.values()];
+}
+
+function accountLabelOf(accountId: string): string {
+  return accounts.value.find((a) => a.id === accountId)?.label?.trim() ?? '';
+}
+
 function sourceLabel(source: Source): string {
   if (source === 'all') return 'All sources';
   if (source === 'google' || source === 'microsoft') return PROVIDER_LABEL[source];
+  if (source.startsWith('label:')) {
+    const target = source.slice(6).toLowerCase();
+    return customLabels().find((l) => l.toLowerCase() === target) ?? source.slice(6);
+  }
   const account = accounts.value.find((a) => `account:${a.id}` === source);
-  return account ? account.email : 'All sources';
+  if (!account) return 'All sources';
+  return account.label?.trim() || account.email;
 }
 
 function matchesSource(item: InboxItem, source: Source): boolean {
-  return source === 'all' || item.provider === source || `account:${item.accountId}` === source;
+  if (source === 'all' || item.provider === source || `account:${item.accountId}` === source) return true;
+  if (source.startsWith('label:')) {
+    const target = source.slice(6).toLowerCase();
+    return accountLabelOf(item.accountId).toLowerCase() === target;
+  }
+  return false;
 }
 
 export function Inbox() {
@@ -54,7 +79,7 @@ export function Inbox() {
     const url = new URL(window.location.href);
     const connected = url.searchParams.get('connected');
     if (connected === 'google' || connected === 'microsoft') {
-      toast(`${PROVIDER_LABEL[connected]} connected. Starred/flagged mail from the last 60 days is imported.`);
+      toast(`${PROVIDER_LABEL[connected]} connected. Starred/flagged mail from the last 60 days is imported. Set an account label in Settings → Integrations.`);
       url.searchParams.delete('connected');
       history.replaceState(null, '', url);
     }
@@ -264,7 +289,7 @@ export function Inbox() {
               <h2 id="inbox-detail-title" class="text-[21px] leading-snug font-bold tracking-[-0.02em] break-words">{selected.subject}</h2>
               <div class="mt-5 flex flex-wrap items-center gap-3">
                 <SenderAvatar name={selected.fromName || selected.fromEmail} size={42} />
-                <div class="min-w-0 flex-1"><p class="truncate text-[15px] font-semibold">{selected.fromName || selected.fromEmail}</p><p class="mt-0.5 text-[13px] text-secondary">{PROVIDER_LABEL[selected.provider]} · {messageDateLong(selected.receivedAt, clockNow)}</p></div>
+                <div class="min-w-0 flex-1"><p class="truncate text-[15px] font-semibold">{selected.fromName || selected.fromEmail}</p><p class="mt-0.5 text-[13px] text-secondary">{PROVIDER_LABEL[selected.provider]}{accountLabelOf(selected.accountId) ? ` · ${accountLabelOf(selected.accountId)}` : ''} · {messageDateLong(selected.receivedAt, clockNow)}</p></div>
                 {selected.webUrl && <a href={selected.webUrl} target="_blank" rel="noopener noreferrer" class="text-sm font-semibold text-accent hover:underline">Open in {PROVIDER_LABEL[selected.provider]} ↗</a>}
               </div>
               <div class="my-5 border-t border-divider" />
@@ -288,9 +313,64 @@ export function Inbox() {
 
 function SourceFilter({ source, onChange, providers }: { source: Source; onChange: (source: Source) => void; providers: MailProvider[] }) {
   const label = sourceLabel(source);
-  return <Popover label="Filter inbox by source" width={190} trigger={(props) => <Button variant="secondary" size="sm" class="h-[38px] w-[148px] justify-between px-3 text-[13px]" {...props}>{label}<Icon name="chevronDown" size={14} /></Button>}>
-    {(close) => <><MenuItem checked={source === 'all'} onSelect={() => { onChange('all'); close(); }}>All sources</MenuItem>{providers.map((provider) => <MenuItem key={provider} checked={source === provider} icon="mail" onSelect={() => { onChange(provider); close(); }}>{PROVIDER_LABEL[provider]}</MenuItem>)}</>}
-  </Popover>;
+  const labels = customLabels();
+  const list = accounts.value;
+  return (
+    <Popover
+      label="Filter inbox by source"
+      width={250}
+      trigger={(props) => (
+        <Button variant="secondary" size="sm" class="h-[38px] min-w-[148px] max-w-[240px] justify-between px-3 text-[13px]" {...props}>
+          <span class="truncate">{label}</span>
+          <Icon name="chevronDown" size={14} class="shrink-0" />
+        </Button>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuItem checked={source === 'all'} onSelect={() => { onChange('all'); close(); }}>
+            All sources
+          </MenuItem>
+          {labels.length > 0 && (
+            <>
+              <MenuSeparator />
+              <MenuLabel>Categories</MenuLabel>
+              {labels.map((name) => (
+                <MenuItem key={`label:${name}`} checked={source === `label:${name}`} icon="tag" onSelect={() => { onChange(`label:${name}`); close(); }}>
+                  {name}
+                </MenuItem>
+              ))}
+            </>
+          )}
+          {providers.length > 0 && (
+            <>
+              <MenuSeparator />
+              <MenuLabel>Providers</MenuLabel>
+              {providers.map((provider) => (
+                <MenuItem key={provider} checked={source === provider} icon="mail" onSelect={() => { onChange(provider); close(); }}>
+                  {PROVIDER_LABEL[provider]}
+                </MenuItem>
+              ))}
+            </>
+          )}
+          {list.length > 1 && (
+            <>
+              <MenuSeparator />
+              <MenuLabel>Mailboxes</MenuLabel>
+              {list.map((account) => {
+                const custom = account.label?.trim();
+                return (
+                  <MenuItem key={account.id} checked={source === `account:${account.id}`} icon="mail" onSelect={() => { onChange(`account:${account.id}`); close(); }}>
+                    {custom ? `${custom} · ${account.email}` : `${PROVIDER_LABEL[account.provider]} · ${account.email}`}
+                  </MenuItem>
+                );
+              })}
+            </>
+          )}
+        </>
+      )}
+    </Popover>
+  );
 }
 
 function SenderAvatar({ name, size, rounded = false }: { name: string; size: number; rounded?: boolean }) {
@@ -548,6 +628,7 @@ function MobileMessageRow({ item, now, onOpen }: { item: InboxItem; now: number;
 }
 
 function MobileSourceFilter({ source, onChange }: { source: Source; onChange: (source: Source) => void }) {
+  const labels = customLabels();
   return (
     <Popover
       label="Filter inbox by source"
@@ -569,11 +650,27 @@ function MobileSourceFilter({ source, onChange }: { source: Source; onChange: (s
           <MenuItem class="min-h-11" checked={source === 'all'} onSelect={() => { onChange('all'); close(); }}>
             All sources
           </MenuItem>
-          {accounts.value.map((account) => (
-            <MenuItem key={account.id} class="min-h-11" icon="mail" checked={source === `account:${account.id}`} onSelect={() => { onChange(`account:${account.id}`); close(); }}>
-              {PROVIDER_LABEL[account.provider]} · {account.email}
-            </MenuItem>
-          ))}
+          {labels.length > 0 && (
+            <>
+              <MenuSeparator />
+              <MenuLabel>Categories</MenuLabel>
+              {labels.map((name) => (
+                <MenuItem key={`label:${name}`} class="min-h-11" icon="tag" checked={source === `label:${name}`} onSelect={() => { onChange(`label:${name}`); close(); }}>
+                  {name}
+                </MenuItem>
+              ))}
+              <MenuSeparator />
+              <MenuLabel>Mailboxes</MenuLabel>
+            </>
+          )}
+          {accounts.value.map((account) => {
+            const custom = account.label?.trim();
+            return (
+              <MenuItem key={account.id} class="min-h-11" icon="mail" checked={source === `account:${account.id}`} onSelect={() => { onChange(`account:${account.id}`); close(); }}>
+                {custom ? `${custom} · ${account.email}` : `${PROVIDER_LABEL[account.provider]} · ${account.email}`}
+              </MenuItem>
+            );
+          })}
         </div>
       )}
     </Popover>
@@ -603,7 +700,9 @@ function MobileInboxMore() {
               </MenuItem>
             ) : (
               <p key={account.id} class="px-2 py-2 text-[13px] text-secondary">
-                <span class="block truncate font-medium text-ink">{PROVIDER_LABEL[account.provider]} · {account.email}</span>
+                <span class="block truncate font-medium text-ink">
+                  {account.label?.trim() ? `${accountDisplayLabel(account)} · ${account.email}` : `${PROVIDER_LABEL[account.provider]} · ${account.email}`}
+                </span>
                 {account.lastSyncAt ? `Synced ${timeAgo(account.lastSyncAt)}` : 'Not synced yet'}
               </p>
             ),
@@ -736,6 +835,7 @@ function MobileReader({
               <p class="text-[14px] text-secondary">{messageDateLong(item.receivedAt, now)}</p>
               <p class="text-[13px] text-mute [overflow-wrap:anywhere]">
                 {item.fromName ? `${item.fromEmail} · ` : ''}via {PROVIDER_LABEL[item.provider]}
+                {accountLabelOf(item.accountId) ? ` · ${accountLabelOf(item.accountId)}` : ''}
                 {item.accountEmail ? ` (${item.accountEmail})` : ''}
               </p>
             </div>
