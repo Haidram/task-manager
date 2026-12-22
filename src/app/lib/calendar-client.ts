@@ -1,12 +1,15 @@
-import type { CalendarBatch, CalendarEvent, CalendarRange } from '../../lib/calendar';
+import { type CalendarBatch, type CalendarEvent, type CalendarRange, eventSource } from '../../lib/calendar';
 import type { MailAccount } from './inbox';
-import { calendarKey, CALENDAR_TTL, readCalendarCache, writeCalendarCache } from './calendar-cache';
+import { cacheKeys, calendarKey, CALENDAR_PREFIX, CALENDAR_TTL, readCalendarCache, writeCalendarCache } from './calendar-cache';
 import { calendarEpoch, calendarUser, invalidateCalendar } from './calendar-privacy';
+import { eventTimeline } from './calendar-view';
+import { addDays } from './dates';
 
 export interface CachedEvents { calendars: {id:string;name:string}[]; events: CalendarEvent[]; at: number; partial: boolean; persistent: boolean }
+type CalendarAccount = Pick<MailAccount, 'id' | 'provider'>;
 const pending = new Map<string, Promise<CachedEvents>>();
 const cooldown = new Map<string, { until: number; reason: string }>();
-export function cachedEvents(user: string, account: MailAccount, range: CalendarRange): CachedEvents | null {
+export function cachedEvents(user: string, account: CalendarAccount, range: CalendarRange): CachedEvents | null {
   if (calendarUser.value !== user) return null;
   try {
     const manifest = readCalendarCache(localStorage, calendarKey(user, account.id, account.provider, '*', range));
@@ -15,6 +18,40 @@ export function cachedEvents(user: string, account: MailAccount, range: Calendar
     if (entries.some((e) => !e || e.at !== manifest.at)) return null;
     return { calendars: manifest.calendarIds.map((id,i)=>({id,name:manifest.names?.[i] || id})), events: entries.flatMap((e) => e?.events ?? []), at: manifest.at, partial: !!manifest.partial, persistent: true };
   } catch { return null; }
+}
+
+/** Read upcoming occurrences from complete cache entries across the Calendar's day, week and month views. */
+export function cachedUpcomingEvents(user: string, now: number) {
+  if (calendarUser.value !== user) return [];
+  try {
+    const ranges = cacheKeys(localStorage).flatMap((key) => {
+      const [owner, id, provider, calendar, start, end] = JSON.parse(key.slice(CALENDAR_PREFIX.length));
+      if (owner !== user || typeof id !== 'string' || (provider !== 'google' && provider !== 'microsoft') || calendar !== '*') return [];
+      const from = Date.parse(start);
+      const to = Date.parse(end);
+      if (!Number.isFinite(from) || !Number.isFinite(to) || to <= now) return [];
+      const account: CalendarAccount = { id, provider };
+      const cached = cachedEvents(user, account, { start, end });
+      return cached ? [{ account, from, to, cached }] : [];
+    }).sort((a, b) => b.cached.at - a.cached.at);
+    const seen = new Set<string>();
+    return ranges.flatMap(({ account, cached }) => {
+      const calendars = new Map(cached.calendars.map((calendar) => [calendar.id, calendar]));
+      return cached.events.flatMap((event) => {
+        const id = eventSource(event);
+        const calendar = calendars.get(event.calendarId);
+        const { startAt, dueAt } = eventTimeline(event);
+        const end = event.allDay ? addDays(dueAt, 1).getTime() : dueAt;
+        if (!calendar || seen.has(id) || end <= now) return [];
+        if (ranges.some((newer) => !newer.cached.partial && newer.cached.at > cached.at && newer.account.id === account.id &&
+          newer.account.provider === account.provider && newer.from < end && newer.to > startAt)) return [];
+        seen.add(id);
+        return [{ event, account, calendar, startAt, end }];
+      });
+    });
+  } catch {
+    return [];
+  }
 }
 export function syncCalendar(user: string, account: MailAccount, range: CalendarRange, force = false): Promise<CachedEvents> {
   const key = calendarKey(user, account.id, account.provider, '*', range);

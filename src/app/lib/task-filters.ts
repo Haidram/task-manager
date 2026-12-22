@@ -21,8 +21,10 @@ export const DUE_LABEL: Record<DueFilter, string> = {
   week: 'This week',
   none: 'No date',
   custom: 'Custom range',
+  'today-plan': "Today's tasks",
+  focus: 'Focus tasks',
 };
-export const DUE_OPTIONS: DueFilter[] = ['any', 'overdue', 'today', 'week', 'none', 'custom'];
+export const DUE_OPTIONS: DueFilter[] = ['any', 'overdue', 'today', 'week', 'none', 'custom', 'today-plan', 'focus'];
 
 const STATUSES = ['any', 'open', 'todo', 'in_progress', 'done'];
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;

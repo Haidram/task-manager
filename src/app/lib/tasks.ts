@@ -84,7 +84,14 @@ export function sortTasks(tasks: Task[], key: SortKey): Task[] {
   return arr;
 }
 
-export type DueFilter = 'any' | 'overdue' | 'today' | 'week' | 'none' | 'custom';
+export type DueFilter = 'any' | 'overdue' | 'today' | 'week' | 'none' | 'custom' | 'today-plan' | 'focus';
+
+export function isFocusTask(task: Task, now: number): boolean {
+  const due = deadline(task);
+  return live(task) && !isDone(task) && task.type !== 'perpetual' &&
+    (task.priority === 'urgent' || task.priority === 'high') &&
+    due != null && due < addDays(startOfDay(now), 4).getTime();
+}
 
 export interface TaskFilter {
   q: string;
@@ -111,6 +118,11 @@ export function matchesFilter(t: Task, f: TaskFilter, now = Date.now(), weekStar
   }
   if (f.assignee !== 'any' && t.assigneeId !== f.assignee) return false;
   if (f.due !== 'any') {
+    if (f.due === 'today-plan') {
+      const today = dateKey(now);
+      if (isDone(t) ? t.completedAt == null || dateKey(t.completedAt) !== today : workDay(t, today) !== today) return false;
+    }
+    if (f.due === 'focus' && !isFocusTask(t, now)) return false;
     if (f.due === 'none' && t.dueAt != null) return false;
     if (f.due === 'overdue' && !isOverdue(t, now)) return false;
     if (f.due === 'today' && (t.dueAt == null || dateKey(t.dueAt) !== dateKey(now))) return false;

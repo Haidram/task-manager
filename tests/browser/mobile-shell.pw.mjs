@@ -98,11 +98,11 @@ test('tablet and desktop keep the sidebar layout without bottom tabs', async ({ 
   await expect(page.locator('nav[data-tabbar]')).toHaveCount(0);
   await expect(page.locator('[data-home-fab]')).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Daily progress' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Today's Tasks" })).toBeVisible();
   await page.setViewportSize({ width: 768, height: 1024 });
   await expect(page.getByRole('button', { name: 'Open navigation' })).toBeVisible();
   await expect(page.locator('nav[data-tabbar]')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Daily progress' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Today's Tasks" })).toBeVisible();
 });
 
 test('mobile Home shows task metrics, completion, and quick actions', async ({ page }) => {
@@ -123,10 +123,10 @@ test('mobile Home shows task metrics, completion, and quick actions', async ({ p
   await expect(page.getByText('1 of 3 completed')).toBeVisible();
   await expect(page.getByRole('button', { name: /Review project updates/ }).locator('.line-through')).toBeVisible();
 
-  const metrics = page.getByRole('definition').locator('..');
-  await expect(metrics).toHaveText(['Today3', 'Upcoming1', 'Overdue0', 'This Week0%']);
+  const metrics = page.getByRole('definition');
+  await expect(metrics).toHaveText(['3', '1', '0', '0%']);
   await expect(page.getByRole('link', { name: 'View all tasks' })).toHaveAttribute('href', '/app/tasks');
-  await expect(page.getByRole('link', { name: 'Upcoming' })).toHaveAttribute('href', /\/app\/tasks\?status=open&due=custom&from=/);
+  await expect(page.getByRole('link', { name: 'Upcoming', exact: true })).toHaveAttribute('href', /\/app\/tasks\?status=open&due=custom&from=/);
   await expect(page.getByRole('heading', { name: 'Quick Actions' })).toBeVisible();
   const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true });
   while (await dismiss.count()) await dismiss.first().click();
@@ -140,7 +140,7 @@ test('mobile Home shows task metrics, completion, and quick actions', async ({ p
   await page.setViewportSize({ width: 320, height: 760 });
   await shot(page, '01-home-320');
 
-  await page.getByRole('link', { name: 'Upcoming' }).click();
+  await page.getByRole('link', { name: 'Upcoming', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Check tomorrow/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Team sync/ })).toHaveCount(0);
 });

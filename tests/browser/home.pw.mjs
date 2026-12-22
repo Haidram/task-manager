@@ -102,7 +102,7 @@ test('quick add creates a task from natural language and undo removes it', async
   await signIn(page, `quickadd-${Date.now()}@example.com`);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada');
 
-  await page.getByRole('button', { name: 'Add task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill('Write test plan tomorrow 3pm #work !high');
   await expect(dialog.getByText('Write test plan', { exact: true })).toBeVisible();
@@ -199,7 +199,7 @@ test('tasks are saved to the account and load on a fresh browser', async ({ brow
   const page = await first.newPage();
   await page.goto('/login');
   await signIn(page, email);
-  await page.getByRole('button', { name: 'Add task' }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill(title);
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'POST' && (r.request().postData() ?? '').includes(title) && r.ok());
@@ -230,15 +230,18 @@ test('home and insights show figures from the server', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Load Sample Data' }).click();
   await saved;
   await page.goto('/app');
-  await expect(page.getByRole('heading', { name: 'Daily progress' })).toBeVisible();
-  await expect(page.getByText(/tasks completed/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Today's Tasks" })).toBeVisible();
+  await expect(page.getByText(/\d+ of \d+ completed/)).toBeVisible();
 
   // The sample data has completed tasks, so the server returns non-empty aggregates.
   const res = await page.request.get(`/api/analytics?days=30&tz=${encodeURIComponent('Asia/Kolkata')}`);
   expect(res.ok()).toBe(true);
   const data = await res.json();
   expect(data.series).toHaveLength(60);
-  expect(data.current.completed).toBeGreaterThan(0);
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/analytics?days=30&tz=${encodeURIComponent('Asia/Kolkata')}`);
+    return (await response.json()).current.completed;
+  }).toBeGreaterThan(0);
   expect((await page.request.get('/api/analytics?tz=Not/AZone')).status()).toBe(400);
 
   await page.goto('/app/insights');
@@ -253,7 +256,9 @@ test('home and insights show figures from the server', async ({ page }) => {
 });
 
 async function addTask(page, title) {
-  await page.getByRole('button', { name: /^Add task$/i }).click();
+  const quickAction = page.locator('[data-home-add]');
+  if (await quickAction.isVisible()) await quickAction.click();
+  else await page.locator('[data-topbar]').getByRole('button', { name: 'Add task', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add task' });
   await dialog.getByLabel('Task').fill(title);
   await dialog.getByRole('button', { name: 'Create task' }).click();

@@ -35,7 +35,7 @@ export function useCalendarPreferences(user: string | null) {
   return { prefs, visible: (key: string) => !prefs[key]?.hidden, change };
 }
 
-export function calendarSource(account: MailAccount, calendar: { id: string; name: string }, prefs: Preferences) {
+export function calendarSource<T extends Pick<MailAccount, 'id' | 'provider'>>(account: T, calendar: { id: string; name: string }, prefs: Preferences) {
   const key = JSON.stringify([account.provider, account.id, calendar.id]);
   const preference = prefs[key];
   const label = typeof preference?.label === 'string' ? preference.label.trim() : '';

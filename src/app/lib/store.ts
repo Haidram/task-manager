@@ -9,7 +9,7 @@ import { SELF_ID } from './types';
 import { idbDelete, idbGet, idbPut } from './idb';
 import { buildUploads, collectChanges, type Known, type Meta, mergeRemote, metaOf, pruneBookkeeping, type Remote, snapshot } from './outbox';
 import { signOut as baseSignOut, LAST_USER_KEY, LEGACY_STATE_KEY, type SessionUser, stateKey } from './session';
-import { invalidateCalendar, initCalendarPrivacy } from './calendar-privacy';
+import { calendarUser, invalidateCalendar, initCalendarPrivacy, verifyCalendarUser } from './calendar-privacy';
 
 export { fetchMe } from './session';
 
@@ -221,6 +221,7 @@ function applyRemote(remote: Remote) {
 async function fullSync(first?: ServerPage) {
   let page = first ?? (await request<ServerPage>('/api/data'));
   const head = page;
+  if (head.user.id === currentUser?.id && calendarUser.peek() !== head.user.id) verifyCalendarUser(head.user.id);
   const tasks: Task[] = [...page.tasks];
   const versions = { ...page.versions };
   while (page.next) {
@@ -256,6 +257,7 @@ async function pullNow() {
     window.location.reload();
     return;
   }
+  if (calendarUser.peek() !== res.user.id) verifyCalendarUser(res.user.id);
   seeVersion(res.version);
   if ('unchanged' in res) return;
   if ('reset' in res) return fullSync();
@@ -475,6 +477,7 @@ export async function startApp(): Promise<boolean> {
   }
   const user = first.user;
   connect(user);
+  if (calendarUser.peek() !== user.id) verifyCalendarUser(user.id);
   const saved = await readLocal(user.id);
   if (saved) {
     adopt(saved, user);
