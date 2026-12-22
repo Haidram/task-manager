@@ -169,12 +169,12 @@
 /* Phones (< 640px, Tailwind `max-sm`): sheets and modal dialogs lock the page behind them.
    Unlayered on purpose, so it overrides the Dialog's utility classes for the plan sheet. */
 @media (max-width: 639px) {
+  html:has(.settings-page) { scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   html:has([data-sheet]) { overflow: hidden; }
   html:has(dialog[open]:modal) { overflow: hidden; }
   /* Reserve room for the bottom tabs (64px) plus whatever action floats above them, so nothing stays covered. */
   main.app-main { padding-bottom: calc(64px + 24px + env(safe-area-inset-bottom)); }
   main.app-main[data-mobile-action="inline"] { padding-bottom: calc(64px + 60px + 24px + env(safe-area-inset-bottom)); }
-  html:has(.settings-page) { scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   /* Keep the tabs from reappearing over a form button between pointer down and click. */
   html:has(.settings-page form:is(:focus-within, :active)) [data-tabbar] { display: none; }
   /* Toasts sit above the tabs instead of over them. */

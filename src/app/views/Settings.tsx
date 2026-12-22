@@ -24,6 +24,7 @@ function SettingsDirectory() {
       {SECTION_GROUPS.map(([group, items]) => (
         <div key={group}>
           <h2 class="mb-2 px-1 text-lg font-semibold tracking-tight text-accent">{group}</h2>
+          {/* biome-ignore lint/a11y/noRedundantRoles: Safari needs the explicit role because Tailwind Preflight removes list markers. */}
           <ul role="list" class="divide-y divide-divider rounded-2xl border border-divider bg-panel px-2">
             {items.map((item) => (
               <li key={item.id}>
