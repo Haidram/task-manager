@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { calendarConnectUrl, updateSyncSettings } from '../lib/inbox';
 import { timeAgo } from '../lib/dates';
+import { SettingsChoice } from './MobileChoice';
 import { accounts, accountsLoaded, available, connectUrl, disconnect, loadAccounts, type MailAccount, PROVIDER_LABEL, syncInbox, syncing, updateFilter } from '../lib/inbox';
 import { toast } from '../lib/store';
 import { Icon } from '../ui/icons';
@@ -218,17 +219,16 @@ function AccountCard({ account }: { account: MailAccount }) {
         </div>
       </form>
       <form class="mt-4 flex flex-wrap items-end gap-3 border-t border-divider pt-4" onSubmit={save} autocomplete="off">
-        <fieldset class="flex flex-wrap gap-4 text-sm">
-          <legend class="label">Import</legend>
-          <label class="flex items-center gap-2">
-            <input type="radio" name={`mode-${account.id}`} class="accent-[var(--brand)]" checked={mode === 'starred'} onChange={() => setMode('starred')} />
-            {isGmail ? 'Starred emails' : 'Flagged emails'}
-          </label>
-          <label class="flex items-center gap-2">
-            <input type="radio" name={`mode-${account.id}`} class="accent-[var(--brand)]" checked={mode === 'label'} onChange={() => setMode('label')} />
-            Emails in a {labelWord}
-          </label>
-        </fieldset>
+        <SettingsChoice
+          label="Import filter"
+          value={mode}
+          disabled={saving}
+          onChange={setMode}
+          options={[
+            { value: 'starred', label: isGmail ? 'Starred emails' : 'Flagged emails' },
+            { value: 'label', label: `Emails in a ${labelWord}` },
+          ]}
+        />
         {mode === 'label' && (
           <div class="min-w-[200px] flex-1">
             <label for={`label-${account.id}`} class="label">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { IntegrationsSection } from '../components/Integrations';
-import { SelectField } from '../components/TaskEditor';
+import { SettingsChoice } from '../components/MobileChoice';
 import { formatDuration } from '../lib/dates';
 import { clearAllTasks, clearHistory, commit, createCategory, resetDemoData, state, syncStatus, toast, updateSettings } from '../lib/store';
 import type { CategoryColor, ThemePref } from '../lib/types';
@@ -8,13 +8,46 @@ import { Icon, type IconName } from '../ui/icons';
 import { Button, CATEGORY_DOT, Card, ConfirmDialog, Dialog, IconButton, MenuItem, PageHeader, Popover, Segmented, Switch } from '../ui/primitives';
 
 const SECTIONS = [
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'notifications', label: 'Notifications' },
-  { id: 'planning', label: 'Planning' },
-  { id: 'categories', label: 'Categories' },
-  { id: 'integrations', label: 'Integrations' },
-  { id: 'data', label: 'Data Management' },
-];
+  { id: 'appearance', label: 'Appearance', icon: 'sun', directoryIcon: 'palette', description: 'Theme and display settings' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell', description: 'Task alerts and reminders' },
+  { id: 'planning', label: 'Planning', icon: 'calendar', description: 'Daily capacity and schedule' },
+  { id: 'categories', label: 'Categories', icon: 'tag', description: 'Manage task categories' },
+  { id: 'integrations', label: 'Integrations', icon: 'plug', description: 'Connect Gmail, Outlook and calendars' },
+  { id: 'data', label: 'Data Management', icon: 'archive', directoryIcon: 'database', description: 'Export, sample data and cleanup' },
+] as const;
+const SECTION_GROUPS = [['Preferences', SECTIONS.slice(0, 4)], ['Account', SECTIONS.slice(4)]] as const;
+const SETTINGS_DESCRIPTION = 'Manage your preferences, integrations and data.';
+
+function SettingsDirectory() {
+  return (
+    <div class="space-y-6 md:hidden">
+      {SECTION_GROUPS.map(([group, items]) => (
+        <div key={group}>
+          <h2 class="mb-2 px-1 text-lg font-semibold tracking-tight text-accent">{group}</h2>
+          <ul role="list" class="divide-y divide-divider rounded-2xl border border-divider bg-panel px-2">
+            {items.map((item) => (
+              <li key={item.id}>
+                <a
+                  href={`#${item.id}`}
+                  aria-labelledby={`directory-${item.id}-label`}
+                  aria-describedby={`directory-${item.id}-description`}
+                  class="flex min-h-[72px] items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-hover sm:gap-5"
+                >
+                  <Icon name={'directoryIcon' in item ? item.directoryIcon : item.icon} size={28} class="text-accent" />
+                  <span class="min-w-0 flex-1">
+                    <span id={`directory-${item.id}-label`} class="block font-semibold tracking-tight">{item.label}</span>
+                    <span id={`directory-${item.id}-description`} class="mt-0.5 block text-sm leading-snug text-secondary">{item.description}</span>
+                  </span>
+                  <Icon name="chevronRight" size={18} />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const THEMES: { value: ThemePref; label: string; icon: IconName }[] = [
   { value: 'light', label: 'Light', icon: 'sun' },
@@ -51,7 +84,7 @@ function SaveFeedback() {
 function Section({ id, title, description, action, children }: { id: string; title: string; description: string; action?: preact.ComponentChildren; children: preact.ComponentChildren }) {
   return (
     <Card class="rounded-[12px]!">
-      <div id={id} class="flex scroll-mt-20 flex-wrap items-start justify-between gap-3 border-b border-divider p-5">
+      <div id={id} tabIndex={-1} class="flex scroll-mt-20 flex-wrap items-start justify-between gap-3 border-b border-divider p-5">
         <div class="min-w-0">
           <h2 class="text-base font-semibold tracking-tight">{title}</h2>
           <p class="mt-0.5 text-sm text-secondary">{description}</p>
@@ -199,14 +232,28 @@ function CategorySettings() {
 export function Settings() {
   const readSection = () => typeof window === 'undefined' ? '' : window.location.hash.slice(1);
   const [hash, setHash] = useState(readSection);
+  const navigation = useRef<HTMLElement>(null);
+  const focusSection = useRef(false);
   useEffect(() => {
-    const sync = () => setHash(readSection());
+    const sync = () => {
+      if (window.location.hash === '#main') return;
+      focusSection.current = true;
+      setHash(readSection());
+    };
     window.addEventListener('hashchange', sync);
-    sync();
+    setHash(readSection());
     return () => window.removeEventListener('hashchange', sync);
   }, []);
   const selected = SECTIONS.find((section) => section.id === hash);
   const active = selected?.id ?? 'appearance';
+  useEffect(() => {
+    if (!focusSection.current) return;
+    focusSection.current = false;
+    const target = selected
+      ? document.getElementById(active)
+      : Array.from(navigation.current?.querySelectorAll('a') ?? []).find((link) => link.getClientRects().length);
+    target?.focus();
+  }, [hash, selected, active]);
   const s = state.value;
   const [confirm, setConfirm] = useState<'reset' | 'clear' | 'history' | null>(null);
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>();
@@ -250,11 +297,23 @@ export function Settings() {
 
   return (
     <div class="mx-auto max-w-[960px]">
-      <PageHeader title="Settings" description="Manage your preferences, integrations and data." />
+      <div class={selected ? undefined : 'hidden md:block'}>
+        <PageHeader title="Settings" description={SETTINGS_DESCRIPTION} />
+      </div>
+      {!selected && (
+        <header data-settings-directory class="mb-6 pt-1 md:hidden">
+          <h1 class="flex items-center gap-3 text-2xl font-semibold tracking-tight">
+            <Icon name="settings" size={32} class="text-accent" />
+            Settings
+          </h1>
+          <p class="mt-4 text-base leading-snug text-secondary">{SETTINGS_DESCRIPTION}</p>
+        </header>
+      )}
       <div class="grid items-start gap-5 md:grid-cols-[190px_minmax(0,1fr)]">
-        <nav aria-label="Settings sections" class={selected ? 'hidden md:block' : ''}>
-          <Card class="rounded-[12px]! px-2 py-5">
-            {([['Preferences', SECTIONS.slice(0, 4)], ['Account', SECTIONS.slice(4)]] as const).map(([group, items], index) => (
+        <nav ref={navigation} aria-label="Settings sections" class={selected ? 'hidden md:block' : ''}>
+          {!selected && <SettingsDirectory />}
+          <Card class="hidden rounded-[12px]! px-2 py-5 md:block">
+            {SECTION_GROUPS.map(([group, items], index) => (
               <div key={group} class={index ? 'mt-4 border-t border-divider pt-4' : ''}>
                 <h2 class="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-secondary">{group}</h2>
                 {items.map((item) => (
@@ -310,7 +369,7 @@ export function Settings() {
               </p>
             </section>
             <div class="mt-2 border-t border-divider pt-4">
-              <SelectField
+              <SettingsChoice
                 label="Default reminder"
                 value={String(s.settings.defaultReminder)}
                 compact
@@ -324,7 +383,7 @@ export function Settings() {
           </Section>}
 
           {active === 'planning' && <Section id="planning" title="Planning" description="Set preferences for Plan My Day and your calendar.">
-            <SelectField
+            <SettingsChoice
               label="Daily planning capacity"
               hint="Time Plan My Day can allocate to tasks each day."
               compact
@@ -333,7 +392,7 @@ export function Settings() {
               options={[120, 180, 240, 300, 360, 420, 480, 600].map((m) => ({ value: String(m), label: formatDuration(m) }))}
             />
             <div class="mt-3 border-t border-divider pt-3">
-              <SelectField
+              <SettingsChoice
                 label="Week starts on"
                 hint="First day displayed in your calendar."
                 compact

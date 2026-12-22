@@ -282,6 +282,25 @@
   &[aria-invalid="true"] { border-color: var(--danger); }
 }
 
+@layer utilities {
+  .settings-page .filter-choice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .settings-page .filter-choice label { margin: 0; }
+  .settings-page .filter-choice .entry-choice {
+    justify-content: space-between;
+    text-align: left;
+  }
+  .settings-page .filter-choice .entry-choice strong { text-align: left; }
+  .settings-page button[aria-haspopup="listbox"] { min-height: 44px; }
+  .settings-page :is(button[aria-haspopup="listbox"], .entry-choice):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
 @utility label {
   display: block;
   margin-bottom: 0.375rem;

@@ -795,12 +795,18 @@ export function ListboxSelect<T extends string>({
   options,
   onChange,
   autoFocus,
+  disabled,
+  hint,
+  compact,
 }: {
   label: string;
   value: T;
   options: ListboxOption<T>[];
   onChange: (v: T) => void;
   autoFocus?: boolean;
+  disabled?: boolean;
+  hint?: string;
+  compact?: boolean;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -814,7 +820,8 @@ export function ListboxSelect<T extends string>({
   const current = options[index];
 
   useLayoutEffect(() => {
-    if (!open) {
+    if (!open || disabled) {
+      if (open) setOpen(false);
       setUp(false);
       return;
     }
@@ -828,7 +835,7 @@ export function ListboxSelect<T extends string>({
     };
     document.addEventListener('pointerdown', onDown);
     return () => document.removeEventListener('pointerdown', onDown);
-  }, [open]);
+  }, [open, disabled]);
 
   useEffect(() => {
     if (open) list.current?.querySelector(`#${CSS.escape(`${id}-o${active}`)}`)?.scrollIntoView({ block: 'nearest' });
@@ -862,63 +869,72 @@ export function ListboxSelect<T extends string>({
   const dot = (color?: string) => color && <span class="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />;
 
   return (
-    <div ref={root} class="relative" data-local-escape={open ? '' : undefined}>
-      <span id={`${id}-label`} class="mb-1.5 block text-[13px] font-medium text-secondary">
-        {label}
-      </span>
-      <button
-        ref={button}
-        type="button"
-        id={`${id}-button`}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-labelledby={`${id}-label ${id}-button`}
-        data-autofocus={autoFocus ? '' : undefined}
-        onClick={() => setOpen((o) => !o)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            setOpen(true);
-          } else if (e.key === 'Escape' && open) {
-            e.preventDefault();
-            dismiss();
-          }
-        }}
-        class="flex h-10 w-full items-center gap-2 rounded-sm border border-divider bg-surface px-3 text-left text-sm text-ink transition-[border-color,box-shadow] hover:border-mute/60 focus-visible:border-ring focus-visible:shadow-[0_0_0_3px_color-mix(in_oklab,var(--ring),transparent_75%)] focus-visible:outline-none"
-      >
-        {dot(current?.dot)}
-        <span class="min-w-0 flex-1 truncate">{current?.label}</span>
-        <Icon name="chevronDown" size={14} class={`shrink-0 text-secondary transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-      {open && (
-        <div
-          ref={list}
-          role="listbox"
-          tabIndex={-1}
-          aria-labelledby={`${id}-label`}
-          aria-activedescendant={`${id}-o${active}`}
-          onKeyDown={onListKey}
-          class={`absolute right-0 left-0 z-20 max-h-60 overflow-y-auto overscroll-contain rounded-sm border border-divider bg-elevated p-1 shadow-float focus:outline-none ${up ? 'bottom-[44px]' : 'top-full mt-1'}`}
+    <div ref={root} class={compact ? 'grid gap-2 sm:grid-cols-[minmax(0,1fr)_11rem] sm:items-center sm:gap-4' : undefined} data-local-escape={open ? '' : undefined}>
+      <div>
+        <span id={`${id}-label`} class={compact ? 'label' : 'mb-1.5 block text-[13px] font-medium text-secondary'}>
+          {label}
+        </span>
+        {hint && <p id={`${id}-hint`} class="text-xs text-secondary">{hint}</p>}
+      </div>
+      <div class="relative">
+        <button
+          ref={button}
+          type="button"
+          id={`${id}-button`}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? `${id}-options` : undefined}
+          aria-labelledby={`${id}-label ${id}-button`}
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          disabled={disabled}
+          data-autofocus={autoFocus ? '' : undefined}
+          onClick={() => setOpen((o) => !o)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setOpen(true);
+            } else if (e.key === 'Escape' && open) {
+              e.preventDefault();
+              dismiss();
+            }
+          }}
+          class="flex h-10 w-full items-center gap-2 rounded-sm border border-divider bg-surface px-3 text-left text-sm text-ink transition-[border-color,box-shadow] hover:border-mute/60 focus-visible:border-ring focus-visible:shadow-[0_0_0_3px_color-mix(in_oklab,var(--ring),transparent_75%)] focus-visible:outline-none disabled:opacity-60"
         >
-          {options.map((o, i) => (
-            // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection is handled by the listbox (aria-activedescendant).
-            <div
-              key={o.value}
-              id={`${id}-o${i}`}
-              role="option"
-              tabIndex={-1}
-              aria-selected={o.value === value}
-              onPointerMove={() => setActive(i)}
-              onClick={() => pick(o)}
-              class={`flex h-9 cursor-pointer items-center gap-2 rounded-[7px] px-2.5 text-sm ${i === active ? 'bg-hover text-ink' : 'text-secondary'}`}
-            >
-              {dot(o.dot)}
-              <span class="min-w-0 flex-1 truncate">{o.label}</span>
-              {o.value === value && <Icon name="check" size={14} class="shrink-0 text-accent" />}
-            </div>
-          ))}
-        </div>
-      )}
+          {dot(current?.dot)}
+          <span class="min-w-0 flex-1 truncate">{current?.label}</span>
+          <Icon name="chevronDown" size={14} class={`shrink-0 text-secondary transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+        {open && (
+          <div
+            ref={list}
+            id={`${id}-options`}
+            role="listbox"
+            tabIndex={-1}
+            aria-labelledby={`${id}-label`}
+            aria-activedescendant={`${id}-o${active}`}
+            onKeyDown={onListKey}
+            class={`absolute right-0 left-0 z-20 max-h-60 overflow-y-auto overscroll-contain rounded-sm border border-divider bg-elevated p-1 shadow-float focus:outline-none ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          >
+            {options.map((o, i) => (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection is handled by the listbox (aria-activedescendant).
+              <div
+                key={o.value}
+                id={`${id}-o${i}`}
+                role="option"
+                tabIndex={-1}
+                aria-selected={o.value === value}
+                onPointerMove={() => setActive(i)}
+                onClick={() => pick(o)}
+                class={`flex h-9 cursor-pointer items-center gap-2 rounded-[7px] px-2.5 text-sm ${i === active ? 'bg-hover text-ink' : 'text-secondary'}`}
+              >
+                {dot(o.dot)}
+                <span class="min-w-0 flex-1 truncate">{o.label}</span>
+                {o.value === value && <Icon name="check" size={14} class="shrink-0 text-accent" />}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

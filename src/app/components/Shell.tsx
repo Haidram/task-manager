@@ -288,7 +288,7 @@ function Topbar({ page }: { page: PageKey }) {
       {page === 'home' ? (
         <h1 class="min-w-0 flex-1 truncate text-[26px] leading-tight font-bold tracking-tight sm:hidden">Home</h1>
       ) : (
-        <p aria-hidden="true" class="min-w-0 flex-1 truncate text-[30px] leading-tight font-bold tracking-[-0.035em] sm:hidden">
+        <p aria-hidden="true" class="min-w-0 flex-1 truncate text-[30px] leading-tight font-bold tracking-[-0.035em] sm:hidden [body:has([data-settings-directory])_&]:invisible">
           {PAGE_TITLE[page]}
         </p>
       )}
