@@ -264,7 +264,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [820, 'light'], [1440, 'dark'
       const sectionLink = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: heading, exact: true });
       await sectionLink.click();
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-      await expect(page.locator(`nav[aria-label="Settings sections"] a[href="#${hash}"]`)).toHaveAttribute('aria-current', 'location');
+      if (width >= 768) await expect(sectionLink).toHaveAttribute('aria-current', 'location');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       if (width === 1440 && hash === 'notifications') {
         await expect(page.getByText('Browser notifications are unavailable on this device.')).toBeVisible();

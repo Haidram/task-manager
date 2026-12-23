@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 
 /**
  * The phone layout (bottom tabs, compact header, sheets). It matches Tailwind's `max-sm` (< 640px), the breakpoint
@@ -71,22 +71,27 @@ if (typeof window !== 'undefined') {
 export function useBackDismiss(active: boolean, onDismiss: () => void, remainsOpen?: () => boolean) {
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return;
     openSheets.value++;
-    let entry = true;
-    history.pushState({ ...(history.state ?? {}), tmSheet: true }, '');
-    const depth = ++liveEntries;
+    let entry = false;
+    let depth = 0;
+    const pushEntry = () => {
+      history.pushState({ ...(history.state ?? {}), tmSheet: true }, '');
+      entry = true;
+      depth = ++liveEntries;
+    };
+    // A sheet can replace another before the previous sheet's history.back() settles.
+    if (!pendingBacks) pushEntry();
     const onPop = () => {
+      if (ownPop && !pendingBacks && !entry && depth === 0) pushEntry();
       if (ownPop || !entry || depth < liveEntries) return;
       entry = false;
       liveEntries--;
       dismiss.current();
       // A multi-step form may consume Back without closing the sheet.
       if (remainsOpen?.()) {
-        history.pushState({ ...(history.state ?? {}), tmSheet: true }, '');
-        entry = true;
-        liveEntries++;
+        pushEntry();
       }
     };
     // A bfcache restore must never bring a sheet back open over the page.

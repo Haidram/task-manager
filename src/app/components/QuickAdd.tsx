@@ -248,7 +248,12 @@ function QuickAddDialog() {
     const next = applyQuickAddSuggestion(text, suggestions, option);
     setText(next.text);
     setCaret(next.caret);
-    requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.caret, next.caret); });
+    const field = input.current;
+    if (field) {
+      field.value = next.text;
+      field.focus();
+      field.setSelectionRange(next.caret, next.caret);
+    }
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (!suggestions) return;

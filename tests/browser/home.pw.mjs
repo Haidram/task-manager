@@ -174,7 +174,7 @@ test('inbox offers to connect email, and settings shows integration status', asy
   await page.goto('/app/inbox');
   await expect(page.getByRole('heading', { name: 'Connect your email' })).toBeVisible();
   // Each provider shows a Connect link when its OAuth credentials are set, or a "not set up" note otherwise.
-  await expect(page.getByRole('link', { name: 'Connect Gmail' }).or(page.getByText('Gmail isn’t set up on the server yet'))).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Connect Gmail' }).or(page.getByText("Gmail isn't set up on the server yet"))).toBeVisible();
   await page.goto('/app/settings#integrations');
   await expect(page.getByText(/No accounts connected/)).toBeVisible();
   await page.getByRole('button', { name: 'Connect Account' }).click();
