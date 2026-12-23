@@ -1,17 +1,12 @@
 import { expect, test } from '@playwright/test';
 import axe from 'axe-core';
+import { devSignIn, waitForTransitions } from './helpers.mjs';
 
 test.setTimeout(90000);
 test.use({ reducedMotion: 'reduce' });
 
 async function signIn(page) {
-  await page.goto('/login');
-  const response = await page.request.post('/api/auth/dev-login', {
-    data: { name: 'Settings Tester', email: `settings-${crypto.randomUUID()}@example.com` },
-    headers: { origin: new URL(page.url()).origin },
-  });
-  expect(response.ok()).toBe(true);
-  const { user } = await response.json();
+  const user = await devSignIn(page, 'Settings Tester', 'settings');
   const initialized = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/data' && response.request().method() === 'POST' && response.ok());
   await page.goto('/app/settings');
   await initialized;
@@ -31,6 +26,7 @@ async function chooseOption(page, label, option) {
 }
 
 async function auditAccessibility(page) {
+  await waitForTransitions(page);
   const violations = await page.evaluate(async () => {
     const results = await window.axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] });
     return results.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }));

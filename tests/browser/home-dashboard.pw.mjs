@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
+import { devSignIn, waitForTransitions } from './helpers.mjs';
 
 const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const shots = process.env.HOME_SHOTS;
@@ -20,14 +21,7 @@ test('Home shares task progress, deep links, and the browser calendar cache acro
   now.setDate(now.getDate() - ((now.getDay() + 5) % 7));
   now.setHours(9, 0, 0, 0);
   await page.clock.setFixedTime(now);
-  await page.goto('/login');
-  const origin = new URL(page.url()).origin;
-  const login = await page.request.post('/api/auth/dev-login', {
-    data: { name: 'Rameez Ahmed', email: `dashboard-${Date.now()}@example.com` },
-    headers: { origin },
-  });
-  expect(login.ok()).toBe(true);
-  const { user } = await login.json();
+  const user = await devSignIn(page, 'Rameez Ahmed', 'dashboard');
   await page.goto('/app');
   await expect(page.getByRole('heading', { name: 'Good morning, Rameez' })).toBeVisible();
 
@@ -136,6 +130,7 @@ test('Home shares task progress, deep links, and the browser calendar cache acro
       const dark = theme === 'dark' || (theme === 'system' && scheme === 'dark');
       await expect(page.locator('body')).toHaveCSS('color', dark ? 'rgb(240, 246, 243)' : 'rgb(17, 32, 26)');
       await page.addScriptTag({ path: axePath });
+      await waitForTransitions(page);
       const violations = await page.evaluate(async () => {
         const { violations } = await window.axe.run('[data-home-shell]', { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } });
         return violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }));

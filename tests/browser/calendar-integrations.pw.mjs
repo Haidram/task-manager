@@ -1,13 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { devSignIn } from './helpers.mjs';
 
 test.use({ timezoneId: 'Asia/Kolkata', viewport: { width: 1440, height: 1000 } });
 async function setup(page, multi = false) {
-  await page.goto('/login');
-  const response = await page.request.post('/api/auth/dev-login', {
-    data: { name: 'Calendar Tester', email: `calendar-${Date.now()}@example.com` },
-    headers: { origin: new URL(page.url()).origin },
-  });
-  const { user } = await response.json();
+  const user = await devSignIn(page, 'Calendar Tester', 'calendar');
   const accounts = (multi ? ['google', 'google', 'microsoft', 'microsoft'] : ['google', 'microsoft']).map((provider, i) => ({
     id: `a${i}`,
     provider,
