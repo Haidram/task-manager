@@ -102,6 +102,7 @@ export function Kbd({ children }: { children: ComponentChildren }) {
 export function Dialog({
   open,
   onClose,
+  returnFocusTo,
   title,
   description,
   describedBy,
@@ -113,6 +114,7 @@ export function Dialog({
 }: {
   open: boolean;
   onClose: () => void;
+  returnFocusTo?: () => HTMLElement | null;
   title: string;
   description?: string;
   describedBy?: string;
@@ -135,7 +137,7 @@ export function Dialog({
       d.showModal();
     } else if (!open && d.open) {
       d.close();
-      opener.current?.focus?.();
+      (returnFocusTo?.() ?? opener.current)?.focus?.();
     }
   }, [open]);
 

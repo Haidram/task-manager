@@ -1,5 +1,5 @@
 import { scheduleError, useTaskEntry } from './TaskEntry';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { MINUTE, addDays, formatDue, formatHour, formatTime, startOfDay } from '../lib/dates';
 import { applyQuickAddSuggestion, parseQuickAdd, quickAddSuggestions, removeQuickAddToken, setQuickAddDate, type ParsedTask, type QuickAddOption, type QuickAddToken } from '../lib/nlp';
 import { createCategory, createTask, state } from '../lib/store';
@@ -235,7 +235,7 @@ function QuickAddDialog() {
     // Prefixed tokens pre-select the first match so Enter accepts it; date words don't, so Enter still creates the task.
     setActive(suggestions && suggestions.kind !== 'date' ? 0 : -1);
   }, [queryKey]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (tokenKey !== dismissed) setDismissed(null);
   }, [tokenKey]);
   useEffect(() => {

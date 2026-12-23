@@ -141,11 +141,18 @@ export function MobileCalendar() {
   const [agendaOpen, setAgendaOpen] = useState(false);
   // The action row unmounts while a sheet is open, so focus goes back to the Unscheduled button when it mounts again.
   const refocus = useRef(false);
+  const unscheduledButton = useRef<HTMLButtonElement | null>(null);
   const unscheduledRef = (el: HTMLButtonElement | null) => {
+    unscheduledButton.current = el;
     if (el && refocus.current) {
-      refocus.current = false;
       el.focus();
+      if (document.activeElement === el) refocus.current = false;
     }
+  };
+  const returnToUnscheduled = () => {
+    if (!refocus.current || !unscheduledButton.current) return null;
+    refocus.current = false;
+    return unscheduledButton.current;
   };
   const closeUnscheduled = () => {
     refocus.current = view !== 'day';
@@ -292,7 +299,7 @@ export function MobileCalendar() {
         />
       )}
 
-      <UnscheduledSheet open={unscheduledOpen} tasks={unscheduled} day={day} onClose={closeUnscheduled} />
+      <UnscheduledSheet open={unscheduledOpen} tasks={unscheduled} day={day} onClose={closeUnscheduled} returnFocusTo={returnToUnscheduled} />
       <DayAgendaSheet open={agendaOpen} entries={monthEntries} day={day} onClose={() => setAgendaOpen(false)} />
     </div>
   );
@@ -659,7 +666,9 @@ function FreeSlot({ day, timed, onFallback }: { day: number; timed: readonly Age
 
 /* ---------------- Unscheduled sheet ---------------- */
 
-function UnscheduledSheet({ open, tasks, day, onClose }: { open: boolean; tasks: Task[]; day: number; onClose: () => void }) {
+function UnscheduledSheet({ open, tasks, day, onClose, returnFocusTo }: {
+  open: boolean; tasks: Task[]; day: number; onClose: () => void; returnFocusTo: () => HTMLButtonElement | null;
+}) {
   const body = useRef<HTMLDivElement>(null);
   useBackDismiss(open, onClose);
   useSwipeToDismiss(body, open, onClose);
@@ -670,7 +679,7 @@ function UnscheduledSheet({ open, tasks, day, onClose }: { open: boolean; tasks:
       Object.assign(t, { dueAt: startOfDay(day).getTime(), startAt: null, allDay: true, updatedAt: Date.now() });
     });
   return (
-    <Dialog open={open} onClose={onClose} title={`Unscheduled (${tasks.length})`} className="sheet-dialog">
+    <Dialog open={open} onClose={onClose} returnFocusTo={returnFocusTo} title={`Unscheduled (${tasks.length})`} className="sheet-dialog">
       <div ref={body} class="px-[18px] pt-1 pb-[max(18px,env(safe-area-inset-bottom))]">
         {tasks.length === 0 ? (
           <p class="py-6 text-center text-[15px] text-secondary">Every open task has a date.</p>

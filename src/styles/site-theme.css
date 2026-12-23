@@ -7,7 +7,9 @@
   --panel: light-dark(#ffffff, #101b19);
   --elevated: light-dark(#ffffff, #15211f);
   --hover: light-dark(#e9f1ed, #1c2b28);
-  --ink: light-dark(#11201a, #f0f6f3);
+  --ink-light: #11201a;
+  --ink-dark: #f0f6f3;
+  --ink: var(--ink-light);
   --secondary: light-dark(#4b5f56, #b4c5c0);
   --mute: light-dark(#62766d, #82958f);
   --divider: light-dark(#dbe7e1, #354440);
@@ -50,8 +52,18 @@
   --highlight: #12342b;
   --highlight-border: #26624c;
 }
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+/* Set the inherited text token directly when the scheme changes. */
+@media (prefers-color-scheme: dark) {
+  :root { --ink: var(--ink-dark); }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ink: var(--ink-light);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: var(--ink-dark);
+}
 
 @theme inline {
   --color-surface: var(--surface);

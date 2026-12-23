@@ -466,8 +466,9 @@ export function TimeGrid(props: TimeGridProps) {
                         onResizeStart={(e) => startResize(e, b, day)}
                         onFocus={() => setFocusId(b.task.id)}
                         onKeyDown={(e) => onBlockKey(e, col, row)}
-                        onClick={() => {
-                          if (suppressClick.current) return;
+                        onClick={(event) => {
+                          // Keyboard activation produces a click with no pointer click count.
+                          if (event.detail !== 0 && suppressClick.current) return;
                           props.onOpen(b.task);
                         }}
                       />
@@ -530,7 +531,7 @@ interface EventBlockProps {
   onResizeStart: (e: PointerEvent) => void;
   onFocus: () => void;
   onKeyDown: (e: KeyboardEvent) => void;
-  onClick: () => void;
+  onClick: (event: MouseEvent) => void;
 }
 
 function EventBlock({ block, top, height, dimmed, wide: wideProp, flash, tabIndex, onPointerDown, onResizeStart, onFocus, onKeyDown, onClick }: EventBlockProps) {

@@ -133,12 +133,14 @@ test('Home shares task progress, deep links, and the browser calendar cache acro
         else document.documentElement.dataset.theme = theme;
       }, theme);
       await expect(page.locator('[data-home-shell]')).toHaveCSS('background-color', background);
+      const dark = theme === 'dark' || (theme === 'system' && scheme === 'dark');
+      await expect(page.locator('body')).toHaveCSS('color', dark ? 'rgb(240, 246, 243)' : 'rgb(17, 32, 26)');
       await page.addScriptTag({ path: axePath });
       const violations = await page.evaluate(async () => {
         const { violations } = await window.axe.run('[data-home-shell]', { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } });
         return violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }));
       });
-      expect(violations).toEqual([]);
+      expect(violations, `Home accessibility at ${width}px, ${theme} theme, ${scheme} color scheme: ${JSON.stringify(violations)}`).toEqual([]);
       if (shots && theme === 'light') await page.screenshot({ path: `${shots}/light-${width}x900.png` });
     }
   }
