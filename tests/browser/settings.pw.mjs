@@ -123,6 +123,7 @@ test('preferences and category changes persist across reloads and support keyboa
 });
 
 test('connected account settings announce and persist changes without background discovery', async ({ page }) => {
+  page.setDefaultTimeout(15000);
   await page.setViewportSize({ width: 320, height: 900 });
   await page.emulateMedia({ colorScheme: 'dark' });
   const user = await signIn(page);
@@ -186,14 +187,17 @@ test('connected account settings announce and persist changes without background
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
   const actions = page.getByRole('button', { name: 'Actions for settings-fixture@example.com' });
+  const confirmation = page.getByRole('dialog', { name: 'Disconnect settings-fixture@example.com?' });
   await actions.click();
   await page.getByRole('menuitem', { name: 'Disconnect' }).click();
+  await expect(confirmation).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(confirmation).toBeHidden();
   await expect(actions).toBeFocused();
   expect(account).not.toBeNull();
   await actions.click();
   await page.getByRole('menuitem', { name: 'Disconnect' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
+  await confirmation.getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByText(/No accounts connected/)).toBeVisible();
   expect(account).toBeNull();
 });

@@ -65,7 +65,7 @@ export function ProfileMenu() {
         <button
           type="button"
           aria-label={`Account menu, ${initials(name)}`}
-          class="inline-flex size-11 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-ink transition-colors duration-150 hover:bg-hover max-sm:rounded-[14px] max-sm:text-[15px]"
+          class="inline-flex size-11 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-ink hover:bg-hover max-sm:rounded-[14px] max-sm:text-[15px]"
           {...p}
         >
           {initials(name)}

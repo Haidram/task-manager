@@ -15,4 +15,14 @@ jobs:
       - run: npm ci
       - run: npm run verify:site
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
+      - name: Run browser tests
+        id: browser
+        run: npm run test:browser -- --trace retain-on-failure
+      - name: Upload browser failure diagnostics
+        if: failure() && steps.browser.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-failures
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
